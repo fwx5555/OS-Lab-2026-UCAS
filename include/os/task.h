@@ -13,7 +13,10 @@
 
 /* TODO: [p1-task4] implement your own task_info_t! */
 typedef struct {
-
+    char name[32];       // image 里保存的程序名
+    uint32_t offset;     // 相对 image 开头的字节偏移
+    uint32_t size;       // ELF 中真正写入 image 的字节数
+    uint64_t entry;      // 链接器给出的运行入口
 } task_info_t;
 
 extern task_info_t tasks[TASK_MAXNUM];

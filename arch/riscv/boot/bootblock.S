@@ -17,16 +17,47 @@ main:
 	fence
 
 	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
-
+	la a0, msg                 // a0: 字符串首地址
+	li a7, BIOS_PUTSTR         // a7 选择 BIOS 服务
+	jal bios_func_entry
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
-
+	li t0, os_size_loc
+	lhu a1, 0(t0)             // Task 4 中这里记录 kernel 字节数
+	addi a1, a1, 511
+	srli a1, a1, 9            // 向上取整为 512B 扇区数
+	li a0, kernel
+	li a2, 1                  // sector 0 属于 bootblock
+	li a7, BIOS_SDREAD
+	jal bios_func_entry
 
 	// TODO: [p1-task4] load task-related arguments and pass them to kernel
+	.equ task_num_loc, 0x502001f6
+	.equ app_info_offset_loc, 0x502001f8
+	.equ app_info_mem, 0x50400000
 
+	li t0, app_info_offset_loc
+	lwu t1, 0(t0)             // App Info 在 image 中的字节偏移
+	andi t2, t1, 511          // 记录它在首个扇区内的位置
+	srli a2, t1, 9            // a2: App Info 起始扇区
+
+	li t3, task_num_loc
+	lhu t4, 0(t3)
+	li t5, 48                 // sizeof(task_info_t)
+	mul t4, t4, t5
+	addi t4, t4, 8            // 8B header + task_info_t 数组
+	add t4, t4, t2
+	addi a1, t4, 511
+	srli a1, a1, 9            // 覆盖 App Info 的全部扇区
+
+	li a0, app_info_mem
+	sub a0, a0, t2            // 让真正的 header 恰好落在 0x50400000
+	li a7, BIOS_SDREAD
+	jal bios_func_entry
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
-
+	li t0, kernel
+	jr t0                      // 不需要返回到 bootblock
 	/************************************************************/
 	/* Do not touch this comment. Reserved for future projects. */
 	/************************************************************/
@@ -37,5 +68,5 @@ stop:
 
 .data
 
-msg: .string "It's a bootloader...\n\r"
+msg: .string "It's a fanwanxiang24's bootloader...\n\r"
 
