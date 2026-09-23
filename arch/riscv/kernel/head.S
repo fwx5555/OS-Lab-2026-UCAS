@@ -19,7 +19,7 @@ ENTRY(_start)
   la t1, __BSS_END__
 1:
   bgeu t0, t1, 2f
-  sd zero, 0(t0)             // 链接脚本保证边界按 8B 对齐
+  sd zero, 0(t0)             // 每次8B清零
   addi t0, t0, 8
   j 1b
 2:

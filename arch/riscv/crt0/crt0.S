@@ -7,11 +7,11 @@ ENTRY(_start)
     addi sp, sp, -32
     sd ra, 24(sp)
     sd s0, 16(sp)
-    mv s0, sp                  // s0 暂存 kernel 栈帧
+    mv s0, sp                  // s0暂存sp
 
     la sp, _start
     li t0, 0x10000
-    add sp, sp, t0             // 每个应用拥有 64 KiB 地址槽
+    add sp, sp, t0             // 每个应用64KB
 
     la t0, __bss_start
     la t1, __BSS_END__
