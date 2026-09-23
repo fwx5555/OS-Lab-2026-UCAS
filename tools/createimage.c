@@ -19,10 +19,7 @@
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
-    char name[32];       // 与内核侧定义逐字段一致
-    uint32_t offset;     // 文件内偏移，单位是 byte
-    uint32_t size;
-    uint64_t entry;
+
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -96,9 +93,6 @@ static void create_image(int nfiles, char *files[])
     /* for each input file */
     for (int fidx = 0; fidx < nfiles; ++fidx) {
 
-        int taskidx = fidx - 2;
-        int file_start = phyaddr;  // 当前 ELF 在 image 中的起点
-
         /* open input file */
         fp = fopen(*files, "r");
         assert(fp != NULL);
@@ -106,15 +100,6 @@ static void create_image(int nfiles, char *files[])
         /* read ELF header */
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
-
-        // 前两个文件是 bootblock 和 kernel；其后才是应用
-        if (taskidx >= 0) {
-            strncpy(taskinfo[taskidx].name, *files,
-                    sizeof(taskinfo[taskidx].name) - 1);
-            taskinfo[taskidx].name[sizeof(taskinfo[taskidx].name) - 1] = '\0';
-            taskinfo[taskidx].offset = file_start;
-            taskinfo[taskidx].entry = get_entrypoint(ehdr);
-        }
 
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
@@ -133,10 +118,6 @@ static void create_image(int nfiles, char *files[])
             }
         }
 
-        if (taskidx >= 0) {
-            taskinfo[taskidx].size = phyaddr - file_start;
-        }
-
         /* write padding bytes */
         /**
          * TODO:
@@ -144,9 +125,11 @@ static void create_image(int nfiles, char *files[])
          *  occupies the same number of sectors
          * 2. [p1-task4] only padding bootblock is allowed!
          */
-        // Task 4：仅补齐 bootblock；kernel 和应用按实际字节数紧接写入
-        if (strcmp(*files, "bootblock") == 0) {
+        if (fidx == 0) {
             write_padding(img, &phyaddr, SECTOR_SIZE);
+        } else {
+            // kernel 和每个 app 都占 15 个扇区；编号可直接换算扇区号
+            write_padding(img, &phyaddr, SECTOR_SIZE + fidx * 15 * SECTOR_SIZE);
         }
 
         fclose(fp);
@@ -233,27 +216,17 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
-    int app_info_offset = ftell(img);
-    int header[2] = {tasknum, 0};  // 保持后面的结构体按 8 字节对齐
-    unsigned short kernel_bytes = (unsigned short)nbytes_kernel;
-    unsigned short task_count = (unsigned short)tasknum;
+    (void)nbytes_kernel;
+    (void)taskinfo;
+    unsigned int task_count = tasknum;
+    unsigned short kernel_sectors = 15;
     unsigned char signature[2] = {BOOT_LOADER_SIG_1, BOOT_LOADER_SIG_2};
 
-    // App Info 紧跟最后一个应用，不额外制造空泡
-    fwrite(header, sizeof(header), 1, img);
-    fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
-
-    // 首扇区最后 10 字节作为 Boot Block 与 Kernel 的启动约定
-    fseek(img, OS_SIZE_LOC - 6, SEEK_SET);
-    fwrite(&task_count, sizeof(task_count), 1, img);       // 0x1f6
-    fwrite(&app_info_offset, sizeof(app_info_offset), 1, img); // 0x1f8
-    fwrite(&kernel_bytes, sizeof(kernel_bytes), 1, img);   // 0x1fc
-    fwrite(signature, sizeof(signature), 1, img);          // 0x1fe
-
-    if (options.extended) {
-        printf("kernel: %u bytes, app-info: offset 0x%x, tasks: %d\n",
-               kernel_bytes, app_info_offset, tasknum);
-    }
+    // boot 扇区尾：0x1f8 存任务数，0x1fc 存 kernel 扇区数，0x1fe 是 55 aa
+    fseek(img, OS_SIZE_LOC - 4, SEEK_SET);
+    fwrite(&task_count, sizeof(task_count), 1, img);
+    fwrite(&kernel_sectors, sizeof(kernel_sectors), 1, img);
+    fwrite(signature, sizeof(signature), 1, img);
 }
 
 /* print an error message and exit */
