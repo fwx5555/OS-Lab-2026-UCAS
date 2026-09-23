@@ -225,7 +225,7 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     // boot 扇区尾：0x1f8 存任务数，0x1fc 存 kernel 扇区数，0x1fe 是 55 aa
     fseek(img, OS_SIZE_LOC - 4, SEEK_SET);
     fwrite(&task_count, sizeof(task_count), 1, img);
-    fwrite(&kernel_sectors, sizeof(kernel_sectors), 1, img);
+    fwrite(&kernel_sectors, sizeof(kernel_sectors), 1, img);//15
     fwrite(signature, sizeof(signature), 1, img);
 }
 

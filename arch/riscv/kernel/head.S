@@ -19,10 +19,10 @@ ENTRY(_start)
   la t1, __BSS_END__
 1:
   bgeu t0, t1, 2f
-  sd zero, 0(t0)             // 链接脚本保证边界按 8B 对齐
+  sd zero, 0(t0)             // 每次8B清零
   addi t0, t0, 8
   j 1b
-2:
+2:   //退出标签1
 
   /* TODO: [p1-task2] setup C environment */
   li sp, KERNEL_STACK         // RISC-V 栈从高地址向低地址增长

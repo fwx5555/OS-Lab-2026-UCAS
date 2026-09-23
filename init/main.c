@@ -81,27 +81,29 @@ int main(void)
     //   and then execute them.
     int tasknum = *(volatile int *)0x502001f8; // boot 扇区尾写入的任务总数
     while (1) {
-        int taskid = 0, has_digit = 0, valid = 1;
+        int taskid = 0, has_digit = 0, valid = 1;//重置累计编号、是否出现数字、输入是否合法
         bios_putstr("task id> ");
         while (1) {
             int ch = bios_getchar();
-            if (ch == -1) continue;
-            if (ch == '\r' || ch == '\n') break;
+            if (ch == -1) continue;//暂时没有字符
+            if (ch == '\r' || ch == '\n') break;//遇到回车或换行结束本次编号输入
             if (ch >= '0' && ch <= '9') {
                 has_digit = 1;
-                taskid = taskid * 10 + ch - '0';
+                taskid = taskid * 10 + ch - '0';//逐位转成十进制编号
                 bios_putchar(ch);
             } else {
                 valid = 0;
             }
         }
         bios_putstr("\n\r");
-        if (!has_digit || !valid || taskid >= tasknum) {
+        if (!has_digit || !valid || taskid >= tasknum) {//空输入、含非法字符、或越过实际任务数
             bios_putstr("invalid task id\n\r");
             continue;
         }
-        void (*entry)(void) = (void (*)(void))load_task_img(taskid);
-        entry(); // crt0 的 ret 返回到这里
+        uint64_t entry_addr = load_task_img(taskid);  // 先把应用读进内存，拿到入口地址
+        void (*app_start)(void);                       // 声明一个指向函数的变量
+        app_start = (void (*)(void))entry_addr;         // 把地址交给它
+        app_start();                                    // 从应用入口开始运行 //跳入应用 crt0 的 _start
         bios_putstr("\n\rtask returned\n\r");
     }
 
