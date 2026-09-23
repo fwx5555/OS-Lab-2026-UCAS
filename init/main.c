@@ -85,10 +85,10 @@ int main(void)
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
-    int tasknum = *(volatile int *)0x50400000; // App Info 中的实际任务数
+
     while (1) {
         char taskname[32] = {0};
-        int len = 0, ch = -1, taskid = tasknum;
+        int len = 0, ch = -1;
 
         bios_putstr("task name> ");
         while (1) {
@@ -106,18 +106,12 @@ int main(void)
         taskname[len] = '\0';
         bios_putstr("\n\r");
 
-        for (int i = 0; i < tasknum; ++i) {
-            if (strcmp(taskname, tasks[i].name) == 0) {
-                taskid = i;
-                break;
-            }
-        }
-
-        if (taskid < tasknum) { // 只有实际存在的任务编号才能加载
-            void (*entry)(void) = (void (*)(void))load_task_img(taskid);
-            entry();                        // crt0 最后会 ret 回到这里
-            bios_putstr("\n\rtask returned\n\r");
-        }
+        uint64_t entry_addr = load_task_img(taskname);
+        if (entry_addr != 0) {
+        void (*entry)(void) = (void (*)(void))entry_addr;
+        entry();
+        bios_putstr("\n\rtask returned\n\r");
+}
     }
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)

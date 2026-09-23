@@ -19,11 +19,11 @@
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
-    char name[32];       // 与内核侧定义逐字段一致
-    uint32_t offset;     // 文件内偏移，单位是 byte
+    char name[32];       
+    uint32_t offset;    
     uint32_t size;
     uint64_t entry;
-} task_info_t;
+} task_info_t;          //48B
 
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
@@ -84,7 +84,7 @@ static void create_image(int nfiles, char *files[])
 {
     int tasknum = nfiles - 2;
     int nbytes_kernel = 0;
-    int phyaddr = 0;
+    int phyaddr = 0;//当前镜像已写入的字节数。在写当前 ELF 前记录它，就得到当前文件的起点。
     FILE *fp = NULL, *img = NULL;
     Elf64_Ehdr ehdr;
     Elf64_Phdr phdr;
@@ -107,14 +107,18 @@ static void create_image(int nfiles, char *files[])
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
 
-        // 前两个文件是 bootblock 和 kernel；其后才是应用
+       
+
+
         if (taskidx >= 0) {
             strncpy(taskinfo[taskidx].name, *files,
-                    sizeof(taskinfo[taskidx].name) - 1);
-            taskinfo[taskidx].name[sizeof(taskinfo[taskidx].name) - 1] = '\0';
-            taskinfo[taskidx].offset = file_start;
-            taskinfo[taskidx].entry = get_entrypoint(ehdr);
+                    sizeof(taskinfo[taskidx].name) - 1);//最多复制 31B，避免写出 name[32]
+            taskinfo[taskidx].name[sizeof(taskinfo[taskidx].name) - 1] = '\0';//保证即使名字过长，也以零结束
+            taskinfo[taskidx].offset = file_start;//保存该应用在 image 中的起点。
+            taskinfo[taskidx].entry = get_entrypoint(ehdr);//保存 ELF 规定的入口
         }
+
+
 
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
@@ -133,9 +137,13 @@ static void create_image(int nfiles, char *files[])
             }
         }
 
+
+
         if (taskidx >= 0) {
             taskinfo[taskidx].size = phyaddr - file_start;
-        }
+        }//phyaddr 已推进到当前应用末尾，因此“末尾减开头”得到应用实际写入的字节数。
+
+
 
         /* write padding bytes */
         /**
@@ -233,17 +241,20 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
-    int app_info_offset = ftell(img);
-    int header[2] = {tasknum, 0};  // 保持后面的结构体按 8 字节对齐
-    unsigned short kernel_bytes = (unsigned short)nbytes_kernel;
-    unsigned short task_count = (unsigned short)tasknum;
-    unsigned char signature[2] = {BOOT_LOADER_SIG_1, BOOT_LOADER_SIG_2};
+    int app_info_offset = ftell(img);//当前位置就是接下来 App Info 的起始字节偏移
+    int header[2] = {tasknum, 0};  
+    unsigned short kernel_bytes = (unsigned short)nbytes_kernel;//4B转换2B，准备写进 Boot Block 的 0x1fc～0x1fd
 
-    // App Info 紧跟最后一个应用，不额外制造空泡
+    unsigned short task_count = (unsigned short)tasknum;//另存一份 2B 应用数，供 Boot Block 计算要读多少目录数据
+    unsigned char signature[2] = {BOOT_LOADER_SIG_1, BOOT_LOADER_SIG_2};
+    //原框架定义的 0x55, 0xaa 启动签名，仍须位于首扇区最后两字节
+
+
+    //App Info 写在所有应用之后。其长度是 8 + tasknum×48 字节
     fwrite(header, sizeof(header), 1, img);
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
 
-    // 首扇区最后 10 字节作为 Boot Block 与 Kernel 的启动约定
+    // 首扇区最后 10 字节,从0x1fc-6=0x1f6，从那里连续写2,4,2,2B
     fseek(img, OS_SIZE_LOC - 6, SEEK_SET);
     fwrite(&task_count, sizeof(task_count), 1, img);       // 0x1f6
     fwrite(&app_info_offset, sizeof(app_info_offset), 1, img); // 0x1f8
