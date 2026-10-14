@@ -9,9 +9,15 @@ ENTRY(_start)
     sd s0, 16(sp)
     mv s0, sp                  // s0暂存sp
 
-    la sp, _start
-    li t0, 0x10000
-    add sp, sp, t0             // 每个应用64KB
+
+
+
+
+    // P1 TODO 内适配：首次 sret 已从 PCB 设置用户 sp，保留分配页栈，不再改成镜像地址槽顶部。
+
+
+
+
 
     la t0, __bss_start
     la t1, __BSS_END__

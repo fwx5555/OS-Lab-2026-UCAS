@@ -44,6 +44,14 @@ static void init_jmptab(void)
 
     // TODO: [p2-task1] (S-core) initialize system call table.
 
+
+
+    jmptab[PRINT] = (long (*)())screen_write; // 早期 S-core 的字符串输出使用屏幕缓冲；A-core 最终改经 ecall。
+
+
+
+
+
 }
 
 static void init_task_info(void)
@@ -71,6 +79,19 @@ static void init_pcb_stack(
       */
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
+        //在内核栈里留出寄存器现场
+
+
+
+    memset(pt_regs, 0, sizeof(regs_context_t)); // 先清零
+    pt_regs->regs[2] = user_stack; // 栈指针sp 的初始值为分配到的用户页高端地址。
+    pt_regs->regs[4] = 0; // tp的用户初值为 0（内核里tp是保存当前任务的PCB指针的）
+    pt_regs->sepc = entry_point; // 首次 sret 去 loader 返回的应用 _start
+    pt_regs->sstatus = SR_SPIE; //SPP=0,SPIE=1返回到用户态，并使返回后的S态中断使能状态为开启
+
+
+
+
 
 
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
@@ -79,6 +100,20 @@ static void init_pcb_stack(
      */
     switchto_context_t *pt_switchto =
         (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
+        //计算 switch 帧的位置
+        
+
+
+
+    memset(pt_switchto, 0, sizeof(switchto_context_t)); //将 switch 帧全部清零
+    pt_switchto->regs[0] = (reg_t)ret_from_exception; //首次 switch_to 恢复完成 跳到 ret_from_exception
+    pt_switchto->regs[1] = (reg_t)pt_switchto; //regs[1] 是框架约定的 sp 槽，保存 switch 帧自身的起始地址。
+    pcb->kernel_sp = (reg_t)pt_switchto; // 第一次切换到它时，switch_to 从 PCB 取出这个地址，作为恢复现场的起点。
+    pcb->user_sp = user_stack; //把用户栈位置登记到 PCB
+
+
+
+
 
 }
 
@@ -87,13 +122,64 @@ static void init_pcb(void)
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
 
 
+
+    char *task_names[] = {"print1", "print2", "fly", "lock1", "lock2", "sleep"}; //选择任务书 1–4 的六个框架测试。
+    int task_count = sizeof(task_names) / sizeof(task_names[0]); //数组总字节数 ÷ 一个数组元素的字节数 = 元素数量,48 ÷ 8 = 6
+    for (int i = 0; i < task_count; ++i) { //每个应用创建独立 PCB、用户栈和内核栈。
+        ptr_t entry = load_task_img(task_names[i]); //加载器按名称查找 App Info，将程序从镜像加载到内存，并返回程序入口地址
+        assert(entry != 0); //入口地址不是0
+        ptr_t kernel_stack = allocKernelPage(1) + PAGE_SIZE; //4096B，例0x50501000到初始栈顶0x50502000
+        ptr_t user_stack = allocUserPage(1) + PAGE_SIZE; //用户程序执行 C 函数时，局部变量、返回地址等使用用户栈。
+        pcb[i].pid = process_id++; //设置任务编号
+        pcb[i].status = TASK_READY; // 新任务尚未运行，先排入就绪队列。
+        pcb[i].cursor_x = 0; // 初始化任务自己的光标位置
+        pcb[i].cursor_y = 0; 
+        pcb[i].wakeup_time = 0; //新任务还没有调用 sleep，所以先设为 0
+        list_init(&pcb[i].list); //取这个PCB 内部的链表节点地址，让它的前后指针指向自身。
+        init_pcb_stack(kernel_stack, user_stack, entry, &pcb[i]); //提前构造一份首次运行的现场。
+        list_add_tail(&pcb[i].list, &ready_queue); //放入就绪队列尾部
+    } 
+
+
+
+
+
+
     /* TODO: [p2-task1] remember to initialize 'current_running' */
+
+
+//初始化 pid0，idle空闲任务
+    current_running = &pid0_pcb; //内核启动时，先将当前执行环境视为 pid0，后续再切换到普通任务。
+    pid0_pcb.status = TASK_RUNNING; // idle不用ready等，直接running
+    list_init(&pid0_pcb.list); // 初始化 pid0 的链表节点，但调度时不把它排到 ready_queue。
+    //就绪队列有普通任务 → 运行普通任务,就绪队列为空     → 运行 pid0
+
+
+
+
 
 }
 
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
+
+
+
+    syscall[SYSCALL_YIELD] = (long (*)())do_scheduler; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_scheduler。
+    syscall[SYSCALL_CURSOR] = (long (*)())screen_move_cursor; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_move_cursor。
+    syscall[SYSCALL_WRITE] = (long (*)())screen_write; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_write。
+    syscall[SYSCALL_REFLUSH] = (long (*)())screen_reflush; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_reflush。
+    syscall[SYSCALL_LOCK_INIT] = (long (*)())do_mutex_lock_init; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_mutex_lock_init。
+    syscall[SYSCALL_LOCK_ACQ] = (long (*)())do_mutex_lock_acquire; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_mutex_lock_acquire。
+    syscall[SYSCALL_LOCK_RELEASE] = (long (*)())do_mutex_lock_release; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_mutex_lock_release。
+    syscall[SYSCALL_GET_TIMEBASE] = (long (*)())get_time_base; // 编号来自 asm/unistd.h；a0–a4 参数交给 get_time_base。
+    syscall[SYSCALL_GET_TICK] = (long (*)())get_ticks; // 编号来自 asm/unistd.h；a0–a4 参数交给 get_ticks。
+    syscall[SYSCALL_SLEEP] = (long (*)())do_sleep; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_sleep。
+
+
+
+
 }
 /************************************************************/
 
@@ -130,51 +216,55 @@ int main(void)
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
+
+
+
+    bios_set_timer(get_ticks() + time_base / 100); // 按实际 time_base 设置首次约 10ms 的绝对 tick 截止值。
+    enable_interrupt(); // 所有表、栈和屏幕初始化后才开放 sstatus.SIE。
+
+
+
+
     
 
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
 
-    while (1) {
-        char taskname[32] = {0};
-        int len = 0, ch = -1;//taskname 是存输入名称的 32 字节数组，最多容纳 31 个字符，
-        // 最后 1 字节留给字符串结束符 '\0'。len 记录已输入字符数；ch 保存本次读取到的字符
 
-        bios_putstr("task name> ");
-        while (1) {
-            ch = bios_getchar();
-            if (ch == -1) continue;          // 没有按键，不把 -1 当输入
-            if (ch == '\r' || ch == '\n') break;//按回车就结束输入。
-            if ((ch == 8 || ch == 127) && len > 0) {//退格键编码
-                --len;
-                bios_putstr("\b \b");
-            } else if (len < sizeof(taskname) - 1) {//数组还有空间
-                taskname[len++] = (char)ch;
-                bios_putchar(ch);
-            }
-        }
-        taskname[len] = '\0';
-        bios_putstr("\n\r");//补上 C 字符串结束符，并换行
 
-        uint64_t entry_addr = load_task_img(taskname);//load_task_img 在任务表中查找、从镜像读取对应程序，并返回它的入口地址
-        if (entry_addr != 0) {
-        void (*app_start)(void);                 // 声明函数指针
-        app_start = (void (*)(void))entry_addr;  // 将入口地址赋给它
-        app_start();                             // 跳到应用 crt0.S 的 _start
-        bios_putstr("\n\rtask returned\n\r");
-}
-    }
+
+
+    // 任务书要求的例外：删除继承的 P1 输入名称后直接调用单程序循环。
+    // P2 已在 init_pcb 中加载六个任务，由定时中断与 RR 调度进入 U 态，不再直接调用应用。
+
+
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     while (1)
     {
         // If you do non-preemptive scheduling, it's used to surrender control
-        do_scheduler();
+
+
+
+
+        // 任务书要求的例外：抢占版本的 pid0 不主动调用调度器。
+
+
+
+
 
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi
-        // enable_preempt();
-        // asm volatile("wfi");
+
+
+
+
+        enable_preempt(); // 任务书要求的例外：pid0 允许 sie 中断源，队列全空时仍能被 timer 唤醒。
+        asm volatile("wfi"); // 任务书要求的例外：idle 等待中断，不用忙循环占 CPU。
+
+
+
+
     }
 
     return 0;
