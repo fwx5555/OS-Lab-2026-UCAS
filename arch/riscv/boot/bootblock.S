@@ -15,6 +15,8 @@
 main:
 	// fence on all memory and I/O
 	fence
+    // a0 is mhartid
+	bnez a0, secondary
 
 	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
 	la a0, msg                 // a0: 字符串首地址
@@ -59,7 +61,17 @@ main:
 	li t0, kernel
 	jr t0                      // 不需要返回到 bootblock
 	/************************************************************/
-	/* Do not touch this comment. Reserved for future projects. */
+secondary:
+	/* TODO [P3-task3]: 
+	 * 1. Mask all interrupts
+	 * 2. let stvec pointer to kernel_main
+	 * 3. enable software interrupt for ipi
+	 */
+
+wait_for_wakeup:
+	wfi
+	j wait_for_wakeup
+
 	/************************************************************/
 // while(1) --> stop here
 stop:

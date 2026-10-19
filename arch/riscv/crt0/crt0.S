@@ -38,7 +38,7 @@ ENTRY(_start)
     addi sp, sp, 32
     ret                         // 回到 kernel 中调用 entry 的下一条指令
     /************************************************************/
-    /* Do not touch this comment. Reserved for future projects. */
+    /* TODO: [P3] call sys_exit */
     /************************************************************/
 // while(1) loop, unreachable here
 loop:
