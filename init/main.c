@@ -170,7 +170,7 @@ static void init_syscall(void)
     syscall[SYSCALL_WRITE] = (long (*)())screen_write; 
     syscall[SYSCALL_REFLUSH] = (long (*)())screen_reflush; 
     syscall[SYSCALL_LOCK_INIT] = (long (*)())do_mutex_lock_init; 
-    syscall[SYSCALL_LOCK_ACQ] = (long (*)())do_mutex_lock_acquire; 。
+    syscall[SYSCALL_LOCK_ACQ] = (long (*)())do_mutex_lock_acquire; 
     syscall[SYSCALL_LOCK_RELEASE] = (long (*)())do_mutex_lock_release; 
     syscall[SYSCALL_GET_TIMEBASE] = (long (*)())get_time_base; 
     syscall[SYSCALL_GET_TICK] = (long (*)())get_ticks; 
