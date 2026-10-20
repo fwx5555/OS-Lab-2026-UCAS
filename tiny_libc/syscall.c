@@ -10,24 +10,29 @@ static long invoke_syscall(long sysno, long arg0, long arg1, long arg2,
 {
     /* TODO: [p2-task3] implement invoke_syscall via inline assembly */
 
-
-
+//把五个参数放入 a0～a4。把系统调用编号放入 a7。执行 ecall，陷入内核。内核处理并恢复用户现场后，从 a0 取得返回值
     register long a0 asm("a0") = arg0; 
     register long a1 asm("a1") = arg1; 
     register long a2 asm("a2") = arg2; 
     register long a3 asm("a3") = arg3; 
     register long a4 asm("a4") = arg4; 
-    register long a7 asm("a7") = sysno; // 服务号来自 syscall.h，交给内核选择服务。
+    register long a7 asm("a7") = sysno; 
     asm volatile("ecall" // 从 U 态陷入 S 态，不直接调用内核地址。
-                 : "+r"(a0) // a0 既是输入，也是内核写回的返回值。
+                 : "+r"(a0) 
                  : "r"(a1), "r"(a2), "r"(a3), "r"(a4), "r"(a7) // 声明传参寄存器。
                  : "memory"); // 防止编译器跨系统调用重排可见内存访问。
-    return a0; // 异常恢复后从 a0 取结果。
+    return a0; 
 
 
 
 }
 
+
+
+
+
+
+//选服务号、填参数
 void sys_yield(void)
 {
     /* TODO: [p2-task1] call call_jmptab to implement sys_yield */
@@ -46,7 +51,7 @@ void sys_move_cursor(int x, int y)
 
     invoke_syscall(SYSCALL_CURSOR, x, y, IGNORE, IGNORE, IGNORE); 
 
-} // [修复] 补回sys_move_cursor的函数结束括号。
+}
 
 void sys_write(char *buff)
 {

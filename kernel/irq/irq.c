@@ -15,16 +15,16 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
 
-
-
-    uint64_t code = scause & ~(1UL << 63); // RV64 scause 第 63 位是中断标志，其余位是原因号。
-    if (scause >> 63) { // 最高位为 1 时走 IRQ 表。
-        if (code < IRQC_COUNT) irq_table[code](regs, stval, scause); // 使用 irq.h 的表长和原因号。
-        else handle_other(regs, stval, scause); // 未支持的原因交给框架诊断，不越界访问表。
+//根据原因分发
+    uint64_t code = scause & ~(1UL << 63); //去掉最高位，得到原因编号 code
+    //1 是中断，0 是同步异常
+    if (scause >> 63) { 
+        if (code < IRQC_COUNT) irq_table[code](regs, stval, scause);//中断查 irq_table 
+        else handle_other(regs, stval, scause); 
     } else { // 同步异常走 exception 表，例如 U 态 ecall=8。
         if (code < EXCC_COUNT) exc_table[code](regs, stval, scause); // 把本任务 trap 帧传给对应服务。
-        else handle_other(regs, stval, scause); // 框架打印未处理异常现场。
-    } // 处理完成沿 entry.S 的预置 ra 恢复现场。
+        else handle_other(regs, stval, scause); 
+    } //先检查编号范围，超出范围交给默认诊断函数，避免越界
 
 
 
@@ -36,11 +36,11 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
 
+//处理定时中断
 
-
-    bios_set_timer(get_ticks() + time_base / 100); // BIOS 接收绝对 tick 截止值；频率/100 是约 10ms，先重设再调度。
-    screen_reflush(); // 把各 PCB 的屏幕写入汇总刷新，屏幕框架本身保持不变。
-    do_scheduler(); // 唤醒到期睡眠任务，再执行 RR；没有主动 yield 也能换任务。
+    bios_set_timer(get_ticks() + time_base / 100); //设置下一次定时：当前 tick 加约 10ms 的间隔，得到新的绝对截止值
+    screen_reflush(); //屏幕刷新
+    do_scheduler(); //检查睡眠到期任务，并按 RR 选择下一个任务
 
 
 
@@ -55,11 +55,9 @@ void init_exception()
 
 
     for (int i = 0; i < EXCC_COUNT; ++i) { // 先给每个同步异常安装框架默认诊断。
-        exc_table[i] = handle_other; // 没有空函数指针。
-    } // 完成异常表默认初始化。
-    exc_table[EXCC_SYSCALL] = handle_syscall; // irq.h 定义 U 态 ecall 原因号 8。
-
-
+        exc_table[i] = handle_other; 
+    } // 异常表初始化。
+    exc_table[EXCC_SYSCALL] = handle_syscall; // 例irq.h 定义 U 态 ecall 原因号 8。
 
 
 
@@ -69,20 +67,15 @@ void init_exception()
 
 
     for (int i = 0; i < IRQC_COUNT; ++i) { // 初始化整个中断表。
-        irq_table[i] = handle_other; // 未实现中断保留框架诊断。
-    } // 结束默认中断初始化。
-    irq_table[IRQC_S_TIMER] = handle_irq_timer; // irq.h 定义 S 定时中断原因号 5。
-
-
+        irq_table[i] = handle_other; 
+    } // 中断初始化。
+    irq_table[IRQC_S_TIMER] = handle_irq_timer; // 例irq.h 定义 S 定时中断原因号 5。
 
 
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
 
-
-
-    setup_exception(); // 安装 Direct stvec；全局 SIE 在 main 最后开放。
-
+    setup_exception(); //调用trap.S：写入 stvec、初始化 sscratch、启用定时中断源。
 
 
 

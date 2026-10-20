@@ -92,18 +92,18 @@ static inline list_node_t *list_pop(list_head *head) //取出队首节点；空�
 
 
 //由节点地址找回整个 PCB
-#define list_entry(node, type, member) ((type *)((char *)(node) - (ptr_t)&((type *)0)->member)) // [修复] 节点地址减成员偏移，得到所属结构体地址。
+#define list_entry(node, type, member) ((type *)((char *)(node) - (ptr_t)&((type *)0)->member)) 
 //转换成按字节移动的指针
-// 讲解示例（不执行）：char *node_addr = (char *)node;
+// char *node_addr = (char *)node;
 
 //算出 list 距离 PCB 开头多少字节
-// 讲解示例（不执行）：ptr_t member_offset = (ptr_t)&(((pcb_t *)0)->list);
+// ：ptr_t member_offset = (ptr_t)&(((pcb_t *)0)->list);
 
 //节点地址node减去list偏移，得到 PCB 开头地址
-// 讲解示例（不执行）：char *pcb_addr = node_addr - member_offset;
+// char *pcb_addr = node_addr - member_offset;
 
 //把起始地址转成 PCB 指针
-// 讲解示例（不执行）：pcb_t *task = (pcb_t *)pcb_addr;
+// pcb_t *task = (pcb_t *)pcb_addr;
 
 
 

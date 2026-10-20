@@ -9,8 +9,8 @@
 
 //U态路径	找回PCB，保存用户sp，换内核栈 用户程序进入内核后，需要使用自己的内核栈
 //S态路径	保持当前内核栈，保存被打断时的sp	内核已经在用栈，不能重新加载旧位置
-  csrrw tp, CSR_SSCRATCH, tp // 交换tp和sscratch。
-  beqz tp, .Lsave_kernel\@  // tp为0时，跳到S态保存分支。
+  csrrw tp, CSR_SSCRATCH, tp
+  beqz tp, .Lsave_kernel\@ //tp 非零来自 U 态，PCB 地址。为零：来自 S 态，走内核保存分支。
 
   sd sp, PCB_USER_SP(tp)    // 把当前用户sp存入PCB。
   ld sp, PCB_KERNEL_SP(tp)  // 从PCB取出内核sp，切换栈。
@@ -25,13 +25,15 @@
   csrw CSR_SSCRATCH, zero   // sscratch写0，标记正在内核态。
   j .Lsave_regs\@           // 跳到公共保存段。
 
-.Lsave_kernel\@:            // S态分支；\@使宏展开后的标签不重名。
+
+.Lsave_kernel\@:            // S态分支
   csrrw tp, CSR_SSCRATCH, tp // 再交换一次：tp恢复PCB，sscratch恢复0。
   addi sp, sp, -OFFSET_SIZE  // 当前内核sp减288，留出trap帧。
   sd t0, OFFSET_REG_T0(sp)   // 保存原t0。
   addi t0, sp, OFFSET_SIZE  // t0=sp+288，算出压帧前的sp。
   sd t0, OFFSET_REG_SP(sp)  // 将原S态sp存入trap帧。
   sd tp, OFFSET_REG_TP(sp)  // 将原S态tp存入trap帧。
+
 
 .Lsave_regs\@:               // U态、S态路径在这里汇合。
   sd zero, OFFSET_REG_ZERO(sp) // 向trap帧的x0槽写入0。
@@ -81,14 +83,17 @@
 
 
 
-  csrrc t1, CSR_SSTATUS, t0 // 读取陷入状态并清除框架指定 SUM/FS 位；t0 的旧值已保存。
+  csrrc t1, CSR_SSTATUS, t0 
   sd t1, OFFSET_REG_SSTATUS(sp) // 保存 SPP/SPIE 等返回状态。
-  csrr t0, CSR_SEPC // 读取 sepc；scause 区分中断与异常。
-  sd t0, OFFSET_REG_SEPC(sp) // 按 regs_context_t 的实际成员偏移保存。
-  csrr t0, CSR_STVAL // 读取 stval；scause 区分中断与异常。
-  sd t0, OFFSET_REG_SBADADDR(sp) // 按 regs_context_t 的实际成员偏移保存。
-  csrr t0, CSR_SCAUSE // 读取 scause；scause 区分中断与异常。
-  sd t0, OFFSET_REG_SCAUSE(sp) // 按 regs_context_t 的实际成员偏移保存。
+
+  csrr t0, CSR_SEPC // 读取 sepc；以后从哪里继续执行
+  sd t0, OFFSET_REG_SEPC(sp) 
+
+  csrr t0, CSR_STVAL // 读取 stval；这次异常的辅助信息
+  sd t0, OFFSET_REG_SBADADDR(sp)
+
+  csrr t0, CSR_SCAUSE // 读取 scause；区分中断与异常。
+  sd t0, OFFSET_REG_SCAUSE(sp) 
 
 
 
@@ -125,7 +130,7 @@
   ld t2, OFFSET_REG_T2(sp) 
   ld s0, OFFSET_REG_S0(sp)
   ld s1, OFFSET_REG_S1(sp) 
-  ld a0, OFFSET_REG_A0(sp) //恢复a0
+  ld a0, OFFSET_REG_A0(sp) //恢复
   ld a1, OFFSET_REG_A1(sp) 
   ld a2, OFFSET_REG_A2(sp) 
   ld a3, OFFSET_REG_A3(sp) 
@@ -147,9 +152,9 @@
   ld t4, OFFSET_REG_T4(sp)
   ld t5, OFFSET_REG_T5(sp) 
   ld t6, OFFSET_REG_T6(sp) 
-  ld tp, OFFSET_REG_TP(sp) // 恢复用户 tp 或 S 态 PCB；此前已完成所有依赖 PCB 的操作。
-  ld t0, OFFSET_REG_T0(sp) // 恢复临时寄存器 t0。
-  ld sp, OFFSET_REG_SP(sp) // 最后换回原栈；此后不能再以原异常帧 sp 读取数据。
+  ld tp, OFFSET_REG_TP(sp) 
+  ld t0, OFFSET_REG_T0(sp)
+  ld sp, OFFSET_REG_SP(sp) // 换回原栈
 
 
 
@@ -259,12 +264,7 @@ ENTRY(exception_handler_entry)
   /* TODO: [p2-task3] save context via the provided macro */
 
 
-
-  SAVE_CONTEXT // 必须先保存原寄存器，再准备 C 函数实参。
-
-
-
-
+  SAVE_CONTEXT // 必须先保存原寄存器
 
 
   /* TODO: [p2-task3] load ret_from_exception into $ra so that we can return to
@@ -272,26 +272,19 @@ ENTRY(exception_handler_entry)
    */
 
 
-
-  la ra, ret_from_exception // 给 C 异常服务预置返回地址，服务返回后统一恢复。
-
-
-
-
-
+  la ra, ret_from_exception 
+  //把 ret_from_exception 的地址放进 ra。C处理函数返回后，去 ret_from_exception 恢复现场，再执行 sret。
 
   /* TODO: [p2-task3] call interrupt_helper
    * NOTE: don't forget to pass parameters for it.
    */
 
 
-
-  mv a0, sp // 第一个 C 参数指向本任务 trap 帧。
-  ld a1, OFFSET_REG_SBADADDR(sp) // 第二个参数是 stval。
-  ld a2, OFFSET_REG_SCAUSE(sp) // 第三个参数是 scause。
-  tail interrupt_helper // 尾跳不覆盖预置 ra；helper 返回至 ret_from_exception。
-
-
+  mv a0, sp 
+  ld a1, OFFSET_REG_SBADADDR(sp) 
+  ld a2, OFFSET_REG_SCAUSE(sp) 
+  tail interrupt_helper
+  // 准备参数，进入 C 处理函数
 
 
 

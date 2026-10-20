@@ -61,8 +61,8 @@ void do_scheduler(void)
 
 
     if (prev != next) { // 同一个任务无需无效的自我换栈。
-        switch_to(prev, next); // 保存旧任务的 callee-saved 帧，恢复新任务的帧。
-    } // 旧任务以后再次被调度时，从这次 switch_to 后继续执行。
+        switch_to(prev, next); 
+    } //调度
 
 
 
@@ -80,7 +80,7 @@ void do_sleep(uint32_t sleep_time)
 
 
 
-    current_running->wakeup_time = get_timer() + sleep_time; // PCB 字段约定为秒，保存绝对唤醒时间。
+    current_running->wakeup_time = get_timer() + sleep_time; //记录绝对唤醒时间
     do_block(&current_running->list, &sleep_queue); // 加入睡眠队列，并调度其他可运行任务。
 
 

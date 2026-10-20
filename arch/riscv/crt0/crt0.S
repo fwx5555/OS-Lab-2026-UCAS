@@ -11,14 +11,6 @@ ENTRY(_start)
 
 
 
-
-
-    // P1 TODO 内适配：首次 sret 已从 PCB 设置用户 sp，保留分配页栈，不再改成镜像地址槽顶部。
-
-
-
-
-
     la t0, __bss_start
     la t1, __BSS_END__
 1:
