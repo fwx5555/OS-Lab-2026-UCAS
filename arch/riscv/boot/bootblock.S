@@ -68,6 +68,20 @@ secondary:
 	 * 3. enable software interrupt for ipi
 	 */
 
+
+
+    csrw 0x104, zero // [P3修改] csr.h: CSR_SIE=0x104，先屏蔽所有中断源。
+    csrw 0x144, zero // [P3修改] CSR_SIP=0x144，清除启动残留的 S pending。
+    li t0, kernel // [P3修改] 使用本文件已有 kernel=0x50201000，不能另猜一个入口。
+    csrw 0x105, t0 // [P3修改] CSR_STVEC=0x105，IPI 陷入时直接进入已由主核装入的 _start。
+    li t0, 2 // [P3修改] csr.h: SIE_SSIE 和 SR_SIE 均为 bit1。
+    csrs 0x104, t0 // [P3修改] 只开放 S software interrupt，用于主核唤醒。
+    csrs 0x100, t0 // [P3修改] CSR_SSTATUS=0x100，开放 S 态中断接收。
+
+
+
+
+
 wait_for_wakeup:
 	wfi
 	j wait_for_wakeup

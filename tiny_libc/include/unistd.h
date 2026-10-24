@@ -22,10 +22,17 @@ void sys_ps(void);
 int  sys_getchar(void);
 
 /* TODO: [P3 task1] exec, exit, kill waitpid */
-// S-core
-pid_t  sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2);
-// A/C-core
-// pid_t  sys_exec(char *name, int argc, char **argv);
+
+
+
+#ifdef S_CORE // [P3修改] 与本块的流程和接口配套。
+pid_t sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2); // [P3修改] 保留框架 S-core 的原型分支。
+#else // [P3修改] 与本块的流程和接口配套。
+pid_t sys_exec(char *name, int argc, char **argv); // [P3修改] 本次 A-Core 使用名称和字符串参数表。
+#endif // [P3修改] 与本块的流程和接口配套。
+
+
+
 
 void sys_exit(void);
 int  sys_kill(pid_t pid);

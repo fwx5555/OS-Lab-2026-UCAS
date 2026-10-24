@@ -123,6 +123,25 @@ extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
 extern void do_process_show();
 extern pid_t do_getpid();
+
+
+
+extern pcb_t *p3_current[2]; // [P3修改] 两个核当前实际使用的 PCB；就绪队列仍然共享。
+extern volatile int p3_online[2]; // [P3修改] 仅用于启动/ps 观察，不把 CPU0 的初始化做第二遍。
+extern volatile int p3_boot_ready; // [P3修改] CPU0 发布全局初始化完成标记。
+extern pcb_t p3_idle1; // [P3修改] 第二个核独立的 idle PCB，不能共用 pid0 的内核栈。
+extern uint64_t get_current_cpu_id(void); // [P3修改] 使用框架 smp.S 提供的核号读取入口。
+extern void lock_kernel(void); // [P3修改] 所有可调度内核路径使用同一把大内核锁。
+extern void unlock_kernel(void); // [P3修改] 返回 U 态或 idle 前释放，换栈过程中不提前释放。
+extern void p3_check_killed(void); // [P3修改] 另一个核收到 kill 后，在安全的内核入口退出。
+extern void p3_secondary_main(void); // [P3修改] 第二核只做本核寄存器、idle 和定时器初始化。
+extern void p3_cleanup_locks(pid_t pid); // [P3修改] 退出时交接互斥锁、回收该进程打开的信箱引用。
+extern pcb_t *p3_this_idle(void); // [P3修改] 调度空队列时选择本核自己的 idle。
+extern void p3_sync_icache(void); // [P3修改] 新代码装载后每核同步一次取指视图，普通 trap 不反复 fence.i。
+
+
+
+
 /************************************************************/
 
 #endif

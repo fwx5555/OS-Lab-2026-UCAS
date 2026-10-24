@@ -47,6 +47,20 @@ void screen_write_ch(char ch)
     else if (ch == '\b' || ch == '\177')
     {	
         // TODO: [P3] support backspace here
+
+
+
+        if (current_running->cursor_x > 0) { // [P3修改] 同一行内先向左移动一格。
+            --current_running->cursor_x; // [P3修改] 下一次输出将覆盖被删字符的位置。
+        } else if (current_running->cursor_y > 0) { // [P3修改] 行首退格时移到上一行末尾。
+            --current_running->cursor_y; // [P3修改] 不移动到屏幕上边界之外。
+            current_running->cursor_x = SCREEN_WIDTH - 1; // [P3修改] 回到上一行最后一列。
+        } // [P3修改] 与本块的流程和接口配套。
+        new_screen[SCREEN_LOC(current_running->cursor_x, current_running->cursor_y)] = ' '; // [P3修改] 用空格擦掉原字符。
+
+
+
+
     }
     else
     {

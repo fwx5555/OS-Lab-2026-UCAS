@@ -17,6 +17,17 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 
 
 
+    if (scause == ((1UL << 63) | IRQC_S_SOFT)) { // [P3修改] 软件 IPI 的中断原因是 1。
+        asm volatile("csrc sip, %0" :: "r"(2UL) : "memory"); // [P3修改] 清 SSIP(bit1)，避免反复进入同一软件中断。
+        return; // [P3修改] 初始化后的调度由各核自己的 timer 推动。
+    } // [P3修改] 与本块的流程和接口配套。
+
+
+
+
+
+
+
     uint64_t code = scause & ~(1UL << 63); // RV64 scause 第 63 位是中断标志，其余位是原因号。
     if (scause >> 63) { // 最高位为 1 时走 IRQ 表。
         if (code < IRQC_COUNT) irq_table[code](regs, stval, scause); // 使用 irq.h 的表长和原因号。

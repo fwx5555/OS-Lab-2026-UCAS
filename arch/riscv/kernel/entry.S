@@ -246,6 +246,15 @@ ENTRY(ret_from_exception)
 
 
 
+  call p3_sync_icache // [P3修改] 有新 ELF 装入才在本核 fence.i；检查时仍持大内核锁。
+  call unlock_kernel // [P3修改] 换栈和共享状态修改已经结束，恢复用户寄存器前释放大内核锁。
+
+
+
+
+
+
+
   RESTORE_CONTEXT // 此时 sp 指向 288B trap 帧，统一恢复首次/中断/系统调用现场。
   sret // 按 sepc 跳回代码，按 SPP 选择 U/S 态，SPIE 恢复中断开关。
 
@@ -261,6 +270,15 @@ ENTRY(exception_handler_entry)
 
 
   SAVE_CONTEXT // 必须先保存原寄存器，再准备 C 函数实参。
+
+
+
+  call lock_kernel // [P3修改] 先在本核私有栈保存现场，再等待大内核锁，不能把用户计算也锁住。
+  call p3_check_killed // [P3修改] 远端 kill 在安全内核入口生效，避免回收仍被使用的栈。
+
+
+
+
 
 
 

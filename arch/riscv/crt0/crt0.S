@@ -4,18 +4,11 @@
 ENTRY(_start)
 
     /* TODO: [p1-task3] setup C runtime environment for the user program */
-    addi sp, sp, -32
-    sd ra, 24(sp)
-    sd s0, 16(sp)
-    mv s0, sp                  // s0暂存sp
 
 
 
-
-
-    // P1 TODO 内适配：首次 sret 已从 PCB 设置用户 sp，保留分配页栈，不再改成镜像地址槽顶部。
-
-
+    // [P3修改] 首次 sret 已设置独立且按 16B 对齐的用户栈；不再把 sp 改成 ELF 地址槽顶部。
+    // [P3修改] a0/argc、a1/argv 保留给下面的 call main；BSS 清零只使用 t0/t1。
 
 
 
@@ -32,13 +25,23 @@ ENTRY(_start)
     call main
 
     /* TODO: [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
-    mv sp, s0
-    ld s0, 16(sp)
-    ld ra, 24(sp)
-    addi sp, sp, 32
-    ret                         // 回到 kernel 中调用 entry 的下一条指令
+
+
+
+    // [P3修改] P3 的进程由 sret 启动，没有 P1 的内核 C 调用者，不能恢复旧 ra 后 ret。
+
+
+
     /************************************************************/
     /* TODO: [P3] call sys_exit */
+
+
+
+    call sys_exit // [P3修改] 用户 main 正常返回也必须进入内核清理、唤醒 waitpid 和调度。
+
+
+
+
     /************************************************************/
 // while(1) loop, unreachable here
 loop:
