@@ -61,7 +61,16 @@ main:
 	li t0, kernel
 	jr t0                      // 不需要返回到 bootblock
 	/************************************************************/
-secondary:
+
+
+
+
+
+secondary://从核入口
+	
+	
+	
+	
 	/* TODO [P3-task3]: 
 	 * 1. Mask all interrupts
 	 * 2. let stvec pointer to kernel_main
@@ -70,13 +79,13 @@ secondary:
 
 
 
-    csrw 0x104, zero // [P3修改] csr.h: CSR_SIE=0x104，先屏蔽所有中断源。
-    csrw 0x144, zero // [P3修改] CSR_SIP=0x144，清除启动残留的 S pending。
-    li t0, kernel // [P3修改] 使用本文件已有 kernel=0x50201000，不能另猜一个入口。
-    csrw 0x105, t0 // [P3修改] CSR_STVEC=0x105，IPI 陷入时直接进入已由主核装入的 _start。
-    li t0, 2 // [P3修改] csr.h: SIE_SSIE 和 SR_SIE 均为 bit1。
-    csrs 0x104, t0 // [P3修改] 只开放 S software interrupt，用于主核唤醒。
-    csrs 0x100, t0 // [P3修改] CSR_SSTATUS=0x100，开放 S 态中断接收。
+    csrw 0x104, zero //把 zero 的值0写入编号为 0x104 的 CSR 寄存器。先屏蔽所有中断源。
+    csrw 0x144, zero // 把启动时残留的 S 态待处理状态清理掉。
+    li t0, kernel // 内核入口地址装入 t0
+    csrw 0x105, t0 //这个地址写进 stvec,从核收到相应中断时，进入这个内核入口
+    li t0, 2 // 第 1 位为 1
+    csrs 0x104, t0 //允许接收软件中断,用于主核唤醒。
+    csrs 0x100, t0 // 打开 S 态中断接收的总开关
 
 
 

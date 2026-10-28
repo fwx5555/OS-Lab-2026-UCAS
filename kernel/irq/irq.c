@@ -17,11 +17,10 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 
 
 
-    if (scause == ((1UL << 63) | IRQC_S_SOFT)) { // [P3修改] 软件 IPI 的中断原因是 1。
-        asm volatile("csrc sip, %0" :: "r"(2UL) : "memory"); // [P3修改] 清 SSIP(bit1)，避免反复进入同一软件中断。
-        return; // [P3修改] 初始化后的调度由各核自己的 timer 推动。
-    } // [P3修改] 与本块的流程和接口配套。
-
+    if (scause == ((1UL << 63) | IRQC_S_SOFT)) { //这次进入内核的原因，是不是 S 态软件中断
+        asm volatile("csrc sip, %0" :: "r"(2UL) : "memory"); //   清除软件中断待处理标记,避免反复进入同一软件中断。
+        return; 
+    } //   与本块的流程和接口配套。
 
 
 

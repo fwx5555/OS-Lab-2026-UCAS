@@ -129,8 +129,7 @@ pid_t  sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2)
     /* TODO: [p3-task1] call invoke_syscall to implement sys_exec for S_CORE */
 
 
-
-    return invoke_syscall(SYSCALL_EXEC, id, argc, arg0, arg1, arg2); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_EXEC, id, argc, arg0, arg1, arg2); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -143,7 +142,7 @@ pid_t  sys_exec(char *name, int argc, char **argv)
 
 
 
-    return invoke_syscall(SYSCALL_EXEC, (long)name, argc, (long)argv, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_EXEC, (long)name, argc, (long)argv, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -157,7 +156,7 @@ void sys_exit(void)
 
 
 
-    invoke_syscall(SYSCALL_EXIT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_EXIT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -170,7 +169,7 @@ int  sys_kill(pid_t pid)
 
 
 
-    return invoke_syscall(SYSCALL_KILL, pid, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_KILL, pid, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -183,7 +182,7 @@ int  sys_waitpid(pid_t pid)
 
 
 
-    return invoke_syscall(SYSCALL_WAITPID, pid, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_WAITPID, pid, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -197,7 +196,7 @@ void sys_ps(void)
 
 
 
-    invoke_syscall(SYSCALL_PS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_PS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -210,7 +209,7 @@ pid_t sys_getpid()
 
 
 
-    return invoke_syscall(SYSCALL_GETPID, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_GETPID, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -223,7 +222,7 @@ int  sys_getchar(void)
 
 
 
-    return invoke_syscall(SYSCALL_READCH, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_READCH, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -236,7 +235,7 @@ int  sys_barrier_init(int key, int goal)
 
 
 
-    return invoke_syscall(SYSCALL_BARR_INIT, key, goal, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_BARR_INIT, key, goal, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -249,7 +248,7 @@ void sys_barrier_wait(int bar_idx)
 
 
 
-    invoke_syscall(SYSCALL_BARR_WAIT, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_BARR_WAIT, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -262,7 +261,7 @@ void sys_barrier_destroy(int bar_idx)
 
 
 
-    invoke_syscall(SYSCALL_BARR_DESTROY, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_BARR_DESTROY, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -275,7 +274,7 @@ int sys_condition_init(int key)
 
 
 
-    return invoke_syscall(SYSCALL_COND_INIT, key, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_COND_INIT, key, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -288,7 +287,7 @@ void sys_condition_wait(int cond_idx, int mutex_idx)
 
 
 
-    invoke_syscall(SYSCALL_COND_WAIT, cond_idx, mutex_idx, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_COND_WAIT, cond_idx, mutex_idx, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -301,7 +300,7 @@ void sys_condition_signal(int cond_idx)
 
 
 
-    invoke_syscall(SYSCALL_COND_SIGNAL, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_COND_SIGNAL, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -314,7 +313,7 @@ void sys_condition_broadcast(int cond_idx)
 
 
 
-    invoke_syscall(SYSCALL_COND_BROADCAST, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_COND_BROADCAST, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -327,7 +326,7 @@ void sys_condition_destroy(int cond_idx)
 
 
 
-    invoke_syscall(SYSCALL_COND_DESTROY, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_COND_DESTROY, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -360,7 +359,7 @@ int sys_mbox_open(char * name)
 
 
 
-    return invoke_syscall(SYSCALL_MBOX_OPEN, (long)name, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_MBOX_OPEN, (long)name, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -373,7 +372,7 @@ void sys_mbox_close(int mbox_id)
 
 
 
-    invoke_syscall(SYSCALL_MBOX_CLOSE, mbox_id, IGNORE, IGNORE, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    invoke_syscall(SYSCALL_MBOX_CLOSE, mbox_id, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -386,7 +385,7 @@ int sys_mbox_send(int mbox_idx, void *msg, int msg_length)
 
 
 
-    return invoke_syscall(SYSCALL_MBOX_SEND, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_MBOX_SEND, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 
@@ -399,7 +398,7 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 
 
 
-    return invoke_syscall(SYSCALL_MBOX_RECV, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE); // [P3修改] 按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    return invoke_syscall(SYSCALL_MBOX_RECV, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
 
 
 

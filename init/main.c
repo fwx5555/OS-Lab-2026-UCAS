@@ -49,9 +49,6 @@ static void init_jmptab(void)
     jmptab[PRINT] = (long (*)())screen_write; // 早期 S-core 的字符串输出使用屏幕缓冲；A-core 最终改经 ecall。
 
 
-
-
-
 }
 
 static void init_task_info(void)
@@ -81,18 +78,11 @@ static void init_pcb_stack(
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
         //在内核栈里留出寄存器现场
 
-
-
     memset(pt_regs, 0, sizeof(regs_context_t)); // 先清零
     pt_regs->regs[2] = user_stack; // 栈指针sp 的初始值为分配到的用户页高端地址。
     pt_regs->regs[4] = 0; // tp的用户初值为 0（内核里tp是保存当前任务的PCB指针的）
     pt_regs->sepc = entry_point; // 首次 sret 去 loader 返回的应用 _start
     pt_regs->sstatus = SR_SPIE; //SPP=0,SPIE=1返回到用户态，并使返回后的S态中断使能状态为开启
-
-
-
-
-
 
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
      * NOTE: you should prepare a stack, and push some values to
@@ -101,20 +91,11 @@ static void init_pcb_stack(
     switchto_context_t *pt_switchto =
         (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
         //计算 switch 帧的位置
-        
-
-
-
     memset(pt_switchto, 0, sizeof(switchto_context_t)); //将 switch 帧全部清零
     pt_switchto->regs[0] = (reg_t)ret_from_exception; //首次 switch_to 恢复完成 跳到 ret_from_exception
     pt_switchto->regs[1] = (reg_t)pt_switchto; //regs[1] 是框架约定的 sp 槽，保存 switch 帧自身的起始地址。
     pcb->kernel_sp = (reg_t)pt_switchto; // 第一次切换到它时，switch_to 从 PCB 取出这个地址，作为恢复现场的起点。
     pcb->user_sp = user_stack; //把用户栈位置登记到 PCB
-
-
-
-
-
 }
 
 static void init_pcb(void)
@@ -123,12 +104,12 @@ static void init_pcb(void)
 
 
 
-    for (int i = 0; i < NUM_MAX_TASK; ++i) { // [P3修改] 初始空闲槽不是 READY，不能被调度运行。
-        memset(&pcb[i], 0, sizeof(pcb_t)); // [P3修改] 首次启动清零；后续 exec 不会随意重置别的进程。
-        pcb[i].status = TASK_EXITED; // [P3修改] 空槽/已退出槽可供 exec 在安全时复用。
-        list_init(&pcb[i].list); // [P3修改] 独立节点自环，之后摘除也安全。
-        list_init(&pcb[i].wait_list); // [P3修改] 每个目标进程有自己的退出等待队列。
-    } // [P3修改] 与本块的流程和接口配套。
+    for (int i = 0; i < NUM_MAX_TASK; ++i) { //   初始空闲槽不是 READY，不能被调度运行。
+        memset(&pcb[i], 0, sizeof(pcb_t)); //   首次启动清零；后续 exec 不会随意重置别的进程。
+        pcb[i].status = TASK_EXITED; //   空槽/已退出槽可供 exec 在安全时复用。
+        list_init(&pcb[i].list); //   独立节点自环，之后摘除也安全。
+        list_init(&pcb[i].wait_list); //   每个目标进程有自己的退出等待队列。
+    } //   与本块的流程和接口配套。
 
 
 
@@ -136,13 +117,13 @@ static void init_pcb(void)
 
 
 
-    current_running = &pid0_pcb; // [P3修改] 启动内核仍是 CPU0 的 idle，先建立合法的 tp。
-    pid0_pcb.status = TASK_RUNNING; // [P3修改] idle 不参与普通任务的就绪队列。
-    list_init(&pid0_pcb.list); // [P3修改] 初始化两类队列节点。
-    list_init(&pid0_pcb.wait_list); // [P3修改] pid0 没有用户退出等待者，但仍保持结构合法。
-    p3_current[0] = &pid0_pcb; // [P3修改] 记录 CPU0 正在使用的 PCB，供双核回收检查。
-    char *shell_args[] = {"shell"}; // [P3修改] A-Core 参数包含程序名，argc=1。
-    assert(do_exec("shell", 1, shell_args) == 1); // [P3修改] 只创建 PID1 Shell，其他程序由 exec 启动。
+    current_running = &pid0_pcb; //   启动内核仍是 CPU0 的 idle，先建立合法的 tp。
+    pid0_pcb.status = TASK_RUNNING; //   idle 不参与普通任务的就绪队列。
+    list_init(&pid0_pcb.list); //   初始化两类队列节点。
+    list_init(&pid0_pcb.wait_list); //   pid0 没有用户退出等待者，但仍保持结构合法。
+    p3_current[0] = &pid0_pcb; //   记录 CPU0 正在使用的 PCB，供双核回收检查。
+    char *shell_args[] = {"shell"}; //   A-Core 参数包含程序名，argc=1。
+    assert(do_exec("shell", 1, shell_args) == 1); //   只创建 PID1 Shell，其他程序由 exec 启动。
 
 
 
@@ -168,26 +149,26 @@ static void init_syscall(void)
 
 
 
-    syscall[SYSCALL_EXEC] = (long (*)())do_exec; // [P3修改] 创建携带 argc/argv 的用户进程。
-    syscall[SYSCALL_EXIT] = (long (*)())do_exit; // [P3修改] 当前进程退出并唤醒 waitpid。
-    syscall[SYSCALL_KILL] = (long (*)())do_kill; // [P3修改] 请求/完成目标进程清理。
-    syscall[SYSCALL_WAITPID] = (long (*)())do_waitpid; // [P3修改] 阻塞等待指定 PID 结束。
-    syscall[SYSCALL_PS] = (long (*)())do_process_show; // [P3修改] 显示有效 PCB 和所在核。
-    syscall[SYSCALL_GETPID] = (long (*)())do_getpid; // [P3修改] 返回当前 PCB 的编号。
-    syscall[SYSCALL_READCH] = (long (*)())bios_getchar; // [P3修改] Shell 轮询 UART；没有字符时仍返回 -1。
-    syscall[SYSCALL_CLEAR] = (long (*)())screen_clear; // [P3修改] 保留框架已有的清屏服务编号。
-    syscall[SYSCALL_BARR_INIT] = (long (*)())do_barrier_init; // [P3修改] 屏障创建/查找。
-    syscall[SYSCALL_BARR_WAIT] = (long (*)())do_barrier_wait; // [P3修改] 当前轮到齐后一起继续。
-    syscall[SYSCALL_BARR_DESTROY] = (long (*)())do_barrier_destroy; // [P3修改] 回收屏障槽。
-    syscall[SYSCALL_COND_INIT] = (long (*)())do_condition_init; // [P3修改] 条件变量创建/查找。
-    syscall[SYSCALL_COND_WAIT] = (long (*)())do_condition_wait; // [P3修改] 原子释放互斥锁并等待。
-    syscall[SYSCALL_COND_SIGNAL] = (long (*)())do_condition_signal; // [P3修改] 唤醒一个条件等待者。
-    syscall[SYSCALL_COND_BROADCAST] = (long (*)())do_condition_broadcast; // [P3修改] 唤醒全部条件等待者。
-    syscall[SYSCALL_COND_DESTROY] = (long (*)())do_condition_destroy; // [P3修改] 回收条件变量槽。
-    syscall[SYSCALL_MBOX_OPEN] = (long (*)())do_mbox_open; // [P3修改] 同名信箱共享并增加引用。
-    syscall[SYSCALL_MBOX_CLOSE] = (long (*)())do_mbox_close; // [P3修改] 释放本进程的一次 open。
-    syscall[SYSCALL_MBOX_SEND] = (long (*)())do_mbox_send; // [P3修改] 空间足够才复制完整请求。
-    syscall[SYSCALL_MBOX_RECV] = (long (*)())do_mbox_recv; // [P3修改] 数据足够才取出完整请求。
+    syscall[SYSCALL_EXEC] = (long (*)())do_exec; //   创建携带 argc/argv 的用户进程。
+    syscall[SYSCALL_EXIT] = (long (*)())do_exit; //   当前进程退出并唤醒 waitpid。
+    syscall[SYSCALL_KILL] = (long (*)())do_kill; //   请求/完成目标进程清理。
+    syscall[SYSCALL_WAITPID] = (long (*)())do_waitpid; //   阻塞等待指定 PID 结束。
+    syscall[SYSCALL_PS] = (long (*)())do_process_show; //   显示有效 PCB 和所在核。
+    syscall[SYSCALL_GETPID] = (long (*)())do_getpid; //   返回当前 PCB 的编号。
+    syscall[SYSCALL_READCH] = (long (*)())bios_getchar; //   Shell 轮询 UART；没有字符时仍返回 -1。
+    syscall[SYSCALL_CLEAR] = (long (*)())screen_clear; //   保留框架已有的清屏服务编号。
+    syscall[SYSCALL_BARR_INIT] = (long (*)())do_barrier_init; //   屏障创建/查找。
+    syscall[SYSCALL_BARR_WAIT] = (long (*)())do_barrier_wait; //   当前轮到齐后一起继续。
+    syscall[SYSCALL_BARR_DESTROY] = (long (*)())do_barrier_destroy; //   回收屏障槽。
+    syscall[SYSCALL_COND_INIT] = (long (*)())do_condition_init; //   条件变量创建/查找。
+    syscall[SYSCALL_COND_WAIT] = (long (*)())do_condition_wait; //   原子释放互斥锁并等待。
+    syscall[SYSCALL_COND_SIGNAL] = (long (*)())do_condition_signal; //   唤醒一个条件等待者。
+    syscall[SYSCALL_COND_BROADCAST] = (long (*)())do_condition_broadcast; //   唤醒全部条件等待者。
+    syscall[SYSCALL_COND_DESTROY] = (long (*)())do_condition_destroy; //   回收条件变量槽。
+    syscall[SYSCALL_MBOX_OPEN] = (long (*)())do_mbox_open; //   同名信箱共享并增加引用。
+    syscall[SYSCALL_MBOX_CLOSE] = (long (*)())do_mbox_close; //   释放本进程的一次 open。
+    syscall[SYSCALL_MBOX_SEND] = (long (*)())do_mbox_send; //   空间足够才复制完整请求。
+    syscall[SYSCALL_MBOX_RECV] = (long (*)())do_mbox_recv; //   数据足够才取出完整请求。
 
 
 
@@ -204,11 +185,11 @@ int main(void)
 
 
 
-    if (get_current_cpu_id() != 0) { // [P3必要配套修改] 已获批准的非TODO例外：两核先进入main，从核在全局初始化前分流。
-        extern void smp_init(void); // [P3必要配套修改] 使用框架已有的每核启动接口，不复制主核全局初始化。
-        smp_init(); // [P3必要配套修改] CPU1仅设置自己的idle、异常CSR和timer，正常不返回。
-        return 0; // [P3必要配套修改] 后备返回，确保从核不会落入CPU0的全局初始化流程。
-    } // [P3必要配套修改] CPU0继续下面全部原有框架初始化，顺序不变。
+    if (get_current_cpu_id() != 0) { 
+        extern void smp_init(void); //从核声明并调用 smp_init
+        smp_init(); 
+        return 0; //后备返回，确保从核不会落入CPU0的全局初始化流程。
+    } 
 
 
 
@@ -246,13 +227,13 @@ int main(void)
 
 
 
-    extern void smp_init(void); // [P3修改] 框架提供的 P3 启动入口，在这里完成一次性初始化。
-    init_barriers(); // [P3修改] CPU0 初始化共享屏障表。
-    init_conditions(); // [P3修改] CPU0 初始化共享条件变量表。
-    init_mbox(); // [P3修改] CPU0 初始化有名信箱和引用表。
-    smp_init(); // [P3修改] 发布全局就绪并唤醒 CPU1；单核运行也可使用同一内核。
-    bios_set_timer(get_ticks() + time_base / 100); // [P3修改] 本核设置约 10ms 的绝对截止值。
-    enable_interrupt(); // [P3修改] 全部共享状态初始化后才打开本核 SIE。
+    extern void smp_init(void); //   框架提供的 P3 启动入口，在这里完成一次性初始化。
+    init_barriers(); //   CPU0 初始化共享屏障表。
+    init_conditions(); //   CPU0 初始化共享条件变量表。
+    init_mbox(); //   CPU0 初始化有名信箱和引用表。
+    smp_init(); //   发布全局就绪并唤醒 CPU1；单核运行也可使用同一内核。
+    bios_set_timer(get_ticks() + time_base / 100); //   本核设置约 10ms 的绝对截止值。
+    enable_interrupt(); //   全部共享状态初始化后才打开本核 SIE。
 
 
 

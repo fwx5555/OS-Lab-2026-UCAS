@@ -47,7 +47,7 @@ typedef struct mutex_lock
     spin_lock_t lock;
     list_head block_queue;
     int key;
-    pid_t owner; // [P3必要配套修改] 持有者 PID；退出/kill 时据此交接锁，不改变前面字段。
+    pid_t owner; //P3.持有者 PID。
 } mutex_lock_t;
 
 void init_locks(void);
@@ -68,12 +68,12 @@ typedef struct barrier
 
 
 
-    int used; // [P3修改] 固定表槽是否已由某个 key 创建。
-    int key; // [P3修改] 相同 key 返回同一屏障。
-    int goal; // [P3修改] 本轮必须到齐的参与者数量。
-    int arrived; // [P3修改] 本轮已经到达的参与者数量。
-    unsigned round; // [P3修改] 最后一个参与者到达后推进轮次。
-    list_head wait_queue; // [P3修改] 尚未到齐时在这里阻塞。
+    int used; //   固定表槽是否已由某个 key 创建。
+    int key; //   相同 key 返回同一屏障。
+    int goal; //   本轮必须到齐的参与者数量。
+    int arrived; //   本轮已经到达的参与者数量。
+    unsigned round; //   最后一个参与者到达后推进轮次。
+    list_head wait_queue; //   尚未到齐时在这里阻塞。
 
 
 
@@ -92,9 +92,9 @@ typedef struct condition
 
 
 
-    int used; // [P3修改] 条件变量槽的生命周期标记。
-    int key; // [P3修改] 同 key 共享等待队列。
-    list_head wait_queue; // [P3修改] 条件不满足的任务在此等待，醒来后重新检查条件。
+    int used; //   条件变量槽的生命周期标记。
+    int key; //   同 key 共享等待队列。
+    list_head wait_queue; //   条件不满足的任务在此等待，醒来后重新检查条件。
 
 
 
@@ -130,16 +130,16 @@ typedef struct mailbox
 
 
 
-    int used; // [P3修改] 是否正在使用该有名信箱。
-    char name[32]; // [P3修改] 名称容量按本项目应用名称同样取 32 字节。
-    int references; // [P3修改] open 引用总数；最后一个 close 才回收。
-    unsigned char buffer[MAX_MBOX_LENGTH]; // [P3修改] 框架规定的 64B 环形字节缓冲。
-    int head; // [P3修改] 下一个待读字节的下标。
-    int tail; // [P3修改] 下一个待写字节的下标。
-    int count; // [P3修改] 当前已有多少字节，而不是多少条消息。
-    mutex_lock_t mutex; // [P3修改] 每个信箱独立的睡眠互斥锁，不占用用户锁的 key 槽。
-    condition_t not_full; // [P3修改] 空间不足时发送者等待。
-    condition_t not_empty; // [P3修改] 数据不足时接收者等待。
+    int used; //   是否正在使用该有名信箱。
+    char name[32]; //   名称容量按本项目应用名称同样取 32 字节。
+    int references; //   open 引用总数；最后一个 close 才回收。
+    unsigned char buffer[MAX_MBOX_LENGTH]; //   框架规定的 64B 环形字节缓冲。
+    int head; //   下一个待读字节的下标。
+    int tail; //   下一个待写字节的下标。
+    int count; //   当前已有多少字节，而不是多少条消息。
+    mutex_lock_t mutex; //   每个信箱独立的睡眠互斥锁，不占用用户锁的 key 槽。
+    condition_t not_full; //   空间不足时发送者等待。
+    condition_t not_empty; //   数据不足时接收者等待。
 
 
 

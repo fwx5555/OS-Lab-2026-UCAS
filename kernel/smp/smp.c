@@ -8,19 +8,20 @@ void smp_init()
 {
     /* TODO: P3-TASK3 multicore*/
 
-
-
-    if (get_current_cpu_id() == 0) { // [P3修改] 只有主核做过 main 中的全局初始化。
-        p3_online[0] = 1; // [P3修改] 标记 CPU0 已就绪。
-        bios_putstr("[P3] CPU0 online, global initialization ready.\n"); // [P3修改] 在唤醒从核前输出主核编号，便于验收观察。
-        asm volatile("fence rw, rw" ::: "memory"); // [P3修改] 保证 PCB/锁/表初始化先于发布标记与 IPI 可见。
-        p3_boot_ready = 1; // [P3修改] 从核被唤醒后才能继续。
-        wakeup_other_hart(); // [P3修改] 使用框架 BIOS IPI 接口通知从核。
-    } else { // [P3修改] 从核已由main开头分流到此，只做本核设置，不再次初始化共享表或队列。
-        while (!p3_boot_ready) asm volatile("nop" ::: "memory"); // [P3修改] 等待主核发布完成。
-        asm volatile("fence rw, rw" ::: "memory"); // [P3修改] 读取主核已经完成的共享初始化。
-        p3_secondary_main(); // [P3修改] 独立 idle、异常 CSR 和 timer，然后开始等待调度。
-    } // [P3修改] 与本块的流程和接口配套。
+    if (get_current_cpu_id() == 0) { 
+        p3_online[0] = 1; 
+        bios_putstr("[P3] CPU0 online, global initialization ready.\n");
+         //   在唤醒从核前输出主核编号，便于观察。
+        asm volatile("fence rw, rw" ::: "memory"); 
+        //   保证 PCB/锁/表初始化先于后面的“准备完成”标记
+        p3_boot_ready = 1; 
+        //0：共享初始化还没有宣布完成1：共享初始化已完成，从核可以继续
+        wakeup_other_hart(); 
+    } else { 
+        while (!p3_boot_ready) asm volatile("nop" ::: "memory");
+        asm volatile("fence rw, rw" ::: "memory"); //   读取主核已经完成的共享初始化。
+        p3_secondary_main(); // 进入从核自己的初始化流程
+    } 
 
 
 
@@ -31,12 +32,8 @@ void wakeup_other_hart()
 {
     /* TODO: P3-TASK3 multicore*/
 
-
-
-    unsigned long mask = 1UL << 1; // [P3修改] bit1 选择 hart1；不是向自己重复发送。
-    send_ipi(&mask); // [P3修改] common.h/common.c 提供的 BIOS_SEND_IPI 封装。
-
-
+    unsigned long mask = 1UL << 1; //mask = 0010：第 1 位为 1,选cpu1
+    send_ipi(&mask); // 向 CPU1 发送核间中断
 
 
 }
@@ -45,13 +42,9 @@ void lock_kernel()
 {
     /* TODO: P3-TASK3 multicore*/
 
-
-
-    extern spin_lock_t p3_big_lock; // [P3修改] 全局锁定义在获准追加的调度配套区，BSS 初值为 UNLOCKED。
-    spin_lock_acquire(&p3_big_lock); // [P3修改] trap 已关闭本核 SIE，等待时不会被本核再次抢入造成自锁。
-
-
-
+    extern spin_lock_t p3_big_lock; // 找到在sched.c定义好的锁
+    spin_lock_acquire(&p3_big_lock); //把锁的地址传给自旋锁获取函数。如果锁空闲，当前核取得锁并继续。
+//如果另一个核正在持有这把锁，当前核就在获取函数里等待，直到锁可用。
 
 }
 
@@ -59,12 +52,6 @@ void unlock_kernel()
 {
     /* TODO: P3-TASK3 multicore*/
 
-
-
-    extern spin_lock_t p3_big_lock; // [P3修改] 所有核使用同一锁对象。
-    spin_lock_release(&p3_big_lock); // [P3修改] 上一任务的 switch 帧保存完成后，返回路径才释放。
-
-
-
-
+    extern spin_lock_t p3_big_lock; 
+    spin_lock_release(&p3_big_lock); // 释放大内核锁
 }

@@ -9,26 +9,15 @@ void init_locks(void)
 {
     /* TODO: [p2-task2] initialize mlocks */
 
-
-
     //  系统启动时统一初始化锁，之后同 key 初始化不会重置状态。
     for (int i = 0; i < LOCK_NUM; ++i) { // 框架提供 LOCK_NUM 把锁。
         spin_lock_init(&mlocks[i].lock); // 初始状态为 UNLOCKED。
         list_init(&mlocks[i].block_queue); // 初始化每把锁的 FIFO 等待队列。
         mlocks[i].key = i; // 按 key 取模映射到固定锁槽。
-
-
-
-        mlocks[i].owner = 0; // [P3修改] 启动时无持有者；重复 init(key) 不会清掉别人的持锁状态。
-
-
-
+        mlocks[i].owner = 0; //   启动时无持有者；重复 init(key) 不会清掉别人的持锁状态。
 
     }
     
-
-
-
 
 }
 
@@ -85,8 +74,8 @@ void do_mutex_lock_acquire(int mlock_idx)
 
 
 
-    extern void p3_mutex_acquire(mutex_lock_t *lock); // [P3修改] 复用同一睡眠锁协议，信箱也可嵌入该结构。
-    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM) p3_mutex_acquire(&mlocks[mlock_idx]); // [P3修改] 索引来自 init 返回值。
+    extern void p3_mutex_acquire(mutex_lock_t *lock); //   复用同一睡眠锁协议，信箱也可嵌入该结构。
+    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM) p3_mutex_acquire(&mlocks[mlock_idx]); //   索引来自 init 返回值。
 
 
 
@@ -99,231 +88,354 @@ void do_mutex_lock_release(int mlock_idx)
 
 
 
-    extern void p3_mutex_release(mutex_lock_t *lock); // [P3修改] 释放或 FIFO 交接，不允许无持有权解锁。
-    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM && mlocks[mlock_idx].owner == current_running->pid) p3_mutex_release(&mlocks[mlock_idx]); // [P3修改] 持有者才释放。
-
-
-
+    extern void p3_mutex_release(mutex_lock_t *lock); //   释放或 FIFO 交接，不允许无持有权解锁。
+    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM && mlocks[mlock_idx].owner == current_running->pid) p3_mutex_release(&mlocks[mlock_idx]); 
+    //   持有者才释放。
 
 }
 
 
+//p3
+#include <os/string.h>
 
-// [P3必要配套修改开始] 框架 lock.h 只有 P3 声明，此处追加对象表、同步服务与退出清理。
-#include <os/string.h> // [P3必要配套修改] 与本块的流程和接口配套。
+static barrier_t p3_barriers[BARRIER_NUM];
+static condition_t p3_conditions[CONDITION_NUM];
+static mailbox_t p3_mboxes[MBOX_NUM];//存放
+static int p3_mbox_refs[NUM_MAX_TASK][MBOX_NUM];
+    //哪个 PCB 槽对应的进程，打开了哪个信箱多少次
 
-static barrier_t p3_barriers[BARRIER_NUM]; // [P3必要配套修改] 固定大小对象表，不引入无关动态分配器。
-static condition_t p3_conditions[CONDITION_NUM]; // [P3必要配套修改] 用户条件变量与信箱内嵌条件变量彼此独立。
-static mailbox_t p3_mboxes[MBOX_NUM]; // [P3必要配套修改] 具名共享信箱表。
-static int p3_mbox_refs[NUM_MAX_TASK][MBOX_NUM]; // [P3必要配套修改] 每个 PCB 槽的 open 次数，退出时只释放自己的引用。
+void p3_mutex_acquire(mutex_lock_t *lock)
+{
+    if (spin_lock_try_acquire(&lock->lock)) {
+        //取出互斥锁结构体内保存锁状态的成员的地址给函数，尝试取锁
+        lock->owner = current_running->pid;
+    } else {
+        do_block(&current_running->list, &lock->block_queue);
+        //当前进程放入这把锁的等待队列
+    }
+}
 
-void p3_mutex_acquire(mutex_lock_t *lock) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (spin_lock_try_acquire(&lock->lock)) { // [P3必要配套修改] 尝试原子占有空闲状态。
-        lock->owner = current_running->pid; // [P3必要配套修改] 新取得者登记持有权。
-    } else { // [P3必要配套修改] 已被占用，用户互斥锁不是大内核自旋锁，不能忙等占住 CPU。
-        do_block(&current_running->list, &lock->block_queue); // [P3必要配套修改] 唤醒时 release 已经把 owner 直接交给本 PID。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+void p3_mutex_release(mutex_lock_t *lock)
+{
+    if (list_empty(&lock->block_queue)) {//锁的等待队列是空
+        lock->owner = 0;
+        spin_lock_release(&lock->lock);//清除持有者记录。把锁状态改为空闲。
+    } else {
+        pcb_t *next = list_entry(lock->block_queue.next, pcb_t, list);
+        lock->owner = next->pid;//锁交给等待队列队首
+        do_unblock(&next->list);//唤醒这个进程
+    }
+}
 
-void p3_mutex_release(mutex_lock_t *lock) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (list_empty(&lock->block_queue)) { // [P3必要配套修改] 没有等待者才真正变为 UNLOCKED。
-        lock->owner = 0; // [P3必要配套修改] 不再有持有者。
-        spin_lock_release(&lock->lock); // [P3必要配套修改] 原子释放，后续 acquire 可成功。
-    } else { // [P3必要配套修改] 存在等待者时保留 LOCKED，避免新来任务抢走已交接的锁。
-        pcb_t *next = list_entry(lock->block_queue.next, pcb_t, list); // [P3必要配套修改] FIFO 选择队首。
-        lock->owner = next->pid; // [P3必要配套修改] 在唤醒前完成持有权转移。
-        do_unblock(&next->list); // [P3必要配套修改] 从锁等待队列移动到 ready_queue，之后被调度即可继续。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+void init_barriers(void)//准备屏障表
+{
+    memset(p3_barriers, 0, sizeof(p3_barriers));//清零
 
-void init_barriers(void) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    memset(p3_barriers, 0, sizeof(p3_barriers)); // [P3必要配套修改] 仅 CPU0 启动时清共享表。
-    for (int i = 0; i < BARRIER_NUM; ++i) list_init(&p3_barriers[i].wait_queue); // [P3必要配套修改] 空队列必须自环。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    for (int i = 0; i < BARRIER_NUM; ++i)
+        list_init(&p3_barriers[i].wait_queue);
+    //因为等待队列使用自环链表，需要初始化
+}
 
-int do_barrier_init(int key, int goal) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (goal <= 0) return -1; // [P3必要配套修改] 到齐人数必须为正。
-    for (int i = 0; i < BARRIER_NUM; ++i) if (p3_barriers[i].used && p3_barriers[i].key == key) return i; // [P3必要配套修改] 同 key 不能重置进行中的轮次。
-    for (int i = 0; i < BARRIER_NUM; ++i) { // [P3必要配套修改] 找一个尚未使用的固定槽。
-        if (p3_barriers[i].used) continue; // [P3必要配套修改] 不覆盖现有对象。
-        p3_barriers[i].used = 1; // [P3必要配套修改] 发布对象的生命周期。
-        p3_barriers[i].key = key; // [P3必要配套修改] 保存查找键。
-        p3_barriers[i].goal = goal; // [P3必要配套修改] 所有轮次使用同一到齐人数。
-        p3_barriers[i].arrived = 0; // [P3必要配套修改] 新对象尚无人到达。
-        p3_barriers[i].round = 0; // [P3必要配套修改] 从第 0 轮开始。
-        list_init(&p3_barriers[i].wait_queue); // [P3必要配套修改] 复用槽时重建空队列。
-        return i; // [P3必要配套修改] 返回稳定句柄。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-    return -1; // [P3必要配套修改] 对象表已满。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+int do_barrier_init(int key, int goal)//找到或者创建
+{
+    if (goal <= 0)
+        return -1;
 
-void do_barrier_wait(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= BARRIER_NUM || !p3_barriers[idx].used) return; // [P3必要配套修改] 只操作有效句柄。
-    barrier_t *bar = &p3_barriers[idx]; // [P3必要配套修改] 使用指定屏障。
-    if (++bar->arrived == bar->goal) { // [P3必要配套修改] 最后一个参与者负责打开本轮屏障。
-        bar->arrived = 0; // [P3必要配套修改] 先清计数，为下一轮做好准备。
-        ++bar->round; // [P3必要配套修改] 标明当前轮已经完成。
-        while (!list_empty(&bar->wait_queue)) do_unblock(bar->wait_queue.next); // [P3必要配套修改] 唤醒本轮全部先到者。
-    } else { // [P3必要配套修改] 尚未到齐时让出 CPU，不在临界区空转。
-        do_block(&current_running->list, &bar->wait_queue); // [P3必要配套修改] 唤醒后代表这一轮已到齐。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    for (int i = 0; i < BARRIER_NUM; ++i)
+        if (p3_barriers[i].used && p3_barriers[i].key == key)
+            return i;//第 i 个槽正在被使用,保存的 key 和传入的 key 相同
 
-void do_barrier_destroy(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= BARRIER_NUM || !p3_barriers[idx].used) return; // [P3必要配套修改] 只销毁有效对象。
-    while (!list_empty(&p3_barriers[idx].wait_queue)) do_unblock(p3_barriers[idx].wait_queue.next); // [P3必要配套修改] 不遗留挂在已销毁对象的节点。
-    p3_barriers[idx].used = 0; // [P3必要配套修改] 槽重新可供 init 使用。
-    p3_barriers[idx].arrived = 0; // [P3必要配套修改] 清除当前轮计数。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    for (int i = 0; i < BARRIER_NUM; ++i) {
+        if (p3_barriers[i].used)
+            continue;//找未使用的槽
 
-void init_conditions(void) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    memset(p3_conditions, 0, sizeof(p3_conditions)); // [P3必要配套修改] CPU0 统一初始化。
-    for (int i = 0; i < CONDITION_NUM; ++i) list_init(&p3_conditions[i].wait_queue); // [P3必要配套修改] 初始无等待者。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+        p3_barriers[i].used = 1;
+        p3_barriers[i].key = key;
+        p3_barriers[i].goal = goal;
+        p3_barriers[i].arrived = 0;
+        p3_barriers[i].round = 0;//第几轮
+        list_init(&p3_barriers[i].wait_queue);//初始化这个屏障自己的等待队列
 
-int do_condition_init(int key) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    for (int i = 0; i < CONDITION_NUM; ++i) if (p3_conditions[i].used && p3_conditions[i].key == key) return i; // [P3必要配套修改] 同 key 共用且不清等待队列。
-    for (int i = 0; i < CONDITION_NUM; ++i) { // [P3必要配套修改] 分配一个空槽。
-        if (p3_conditions[i].used) continue; // [P3必要配套修改] 跳过已存在对象。
-        p3_conditions[i].used = 1; // [P3必要配套修改] 标记有效。
-        p3_conditions[i].key = key; // [P3必要配套修改] 保存名称键。
-        list_init(&p3_conditions[i].wait_queue); // [P3必要配套修改] 重建空队列。
-        return i; // [P3必要配套修改] 返回条件变量句柄。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-    return -1; // [P3必要配套修改] 没有可分配槽。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+        return i;
+    }
 
-static void p3_condition_wait(condition_t *cond, mutex_lock_t *mutex) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    p3_mutex_release(mutex); // [P3必要配套修改] 大内核锁仍然持有，因此“解互斥锁→入条件队列”之间另一核不能 signal。
-    do_block(&current_running->list, &cond->wait_queue); // [P3必要配套修改] 阻塞与调度仍在同一内核临界区完成。
-    p3_mutex_acquire(mutex); // [P3必要配套修改] 被唤醒不等于得到互斥锁，返回前必须重新取得它。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    return -1;
+}
 
-static void p3_condition_broadcast(condition_t *cond) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    while (!list_empty(&cond->wait_queue)) do_unblock(cond->wait_queue.next); // [P3必要配套修改] 全部变 READY，调用方仍需 while 重检条件。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+void do_barrier_wait(int idx)//到达屏障,idx 是前面 do_barrier_init 返回的屏障槽号
+{
+    if (idx < 0 || idx >= BARRIER_NUM || !p3_barriers[idx].used)
+        return;
 
-void do_condition_wait(int cond_idx, int mutex_idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (cond_idx < 0 || cond_idx >= CONDITION_NUM || !p3_conditions[cond_idx].used || mutex_idx < 0 || mutex_idx >= LOCK_NUM) return; // [P3必要配套修改] 句柄由 init 返回。
-    if (mlocks[mutex_idx].owner != current_running->pid) return; // [P3必要配套修改] wait 必须在持有相关互斥锁时调用。
-    p3_condition_wait(&p3_conditions[cond_idx], &mlocks[mutex_idx]); // [P3必要配套修改] 原子解锁/睡眠，醒后重新加锁。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    barrier_t *bar = &p3_barriers[idx];
 
-void do_condition_signal(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= CONDITION_NUM || !p3_conditions[idx].used) return; // [P3必要配套修改] 忽略无效对象。
-    if (!list_empty(&p3_conditions[idx].wait_queue)) do_unblock(p3_conditions[idx].wait_queue.next); // [P3必要配套修改] FIFO 唤醒一个等待者。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    if (++bar->arrived == bar->goal) {
+        bar->arrived = 0;
+        ++bar->round;
 
-void do_condition_broadcast(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx >= 0 && idx < CONDITION_NUM && p3_conditions[idx].used) p3_condition_broadcast(&p3_conditions[idx]); // [P3必要配套修改] 唤醒全部而非直接运行它们。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+        while (!list_empty(&bar->wait_queue))
+            do_unblock(bar->wait_queue.next);
+        //只要等待队列不为空，就不断取队首进程并唤醒它。
+    } else {
+        do_block(&current_running->list, &bar->wait_queue);
+        //加入等待队列，阻塞该进程
+    }
+}
 
-void do_condition_destroy(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= CONDITION_NUM || !p3_conditions[idx].used) return; // [P3必要配套修改] 只销毁有效条件变量。
-    p3_condition_broadcast(&p3_conditions[idx]); // [P3必要配套修改] 清空等待节点，避免悬挂。
-    p3_conditions[idx].used = 0; // [P3必要配套修改] 归还固定槽。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+void do_barrier_destroy(int idx)
+{
+    if (idx < 0 || idx >= BARRIER_NUM || !p3_barriers[idx].used)
+        return;
 
-void init_mbox(void) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    memset(p3_mboxes, 0, sizeof(p3_mboxes)); // [P3必要配套修改] 有名信箱初始均未创建。
-    memset(p3_mbox_refs, 0, sizeof(p3_mbox_refs)); // [P3必要配套修改] 每个 PCB 的引用计数初始为空。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    while (!list_empty(&p3_barriers[idx].wait_queue))
+        do_unblock(p3_barriers[idx].wait_queue.next);
+    //如果销毁时还有进程在等待，这份代码会先把它们逐个唤醒
 
-int do_mbox_open(char *name) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (!name || strlen(name) >= sizeof(p3_mboxes[0].name)) return -1; // [P3必要配套修改] 名称包含 NUL 后必须放得下。
-    int idx = 0; // [P3必要配套修改] 先按名称查现有对象。
-    while (idx < MBOX_NUM && (!p3_mboxes[idx].used || strcmp(name, p3_mboxes[idx].name))) ++idx; // [P3必要配套修改] 同名返回同槽。
-    if (idx == MBOX_NUM) { // [P3必要配套修改] 尚不存在才新建。
-        for (idx = 0; idx < MBOX_NUM && p3_mboxes[idx].used; ++idx) {} // [P3必要配套修改] 找空槽。
-        if (idx == MBOX_NUM) return -1; // [P3必要配套修改] 表满时不能覆盖其他信箱。
-        mailbox_t *box = &p3_mboxes[idx]; // [P3必要配套修改] 只初始化新分配槽。
-        memset(box, 0, sizeof(*box)); // [P3必要配套修改] 清除旧缓冲、计数和名称。
-        strcpy(box->name, name); // [P3必要配套修改] 保存用于后续 open 的名字。
-        spin_lock_init(&box->mutex.lock); // [P3必要配套修改] 信箱自己的睡眠互斥锁初始空闲。
-        list_init(&box->mutex.block_queue); // [P3必要配套修改] 没有锁等待者。
-        list_init(&box->not_full.wait_queue); // [P3必要配套修改] 没有等待空闲空间的发送者。
-        list_init(&box->not_empty.wait_queue); // [P3必要配套修改] 没有等待数据的接收者。
-        box->used = 1; // [P3必要配套修改] 完整初始化后发布。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-    ++p3_mboxes[idx].references; // [P3必要配套修改] open 一次增加一次总引用。
-    ++p3_mbox_refs[current_running - pcb][idx]; // [P3必要配套修改] 记录引用属于哪个进程，支持退出清理。
-    return idx; // [P3必要配套修改] 信箱句柄供 send/recv/close 使用。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    p3_barriers[idx].used = 0;
+    p3_barriers[idx].arrived = 0;
+}
 
-void do_mbox_close(int idx) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= MBOX_NUM || !p3_mboxes[idx].used) return; // [P3必要配套修改] 必须为现存对象。
-    int slot = current_running - pcb; // [P3必要配套修改] 当前用户进程对应的固定 PCB 槽。
-    if (!p3_mbox_refs[slot][idx]) return; // [P3必要配套修改] 不能关闭其他进程的引用。
-    --p3_mbox_refs[slot][idx]; // [P3必要配套修改] 释放本进程的一次 open。
-    if (--p3_mboxes[idx].references == 0) p3_mboxes[idx].used = 0; // [P3必要配套修改] 最后一个引用离开才允许复用信箱槽。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+void init_conditions(void)
+{
+    memset(p3_conditions, 0, sizeof(p3_conditions));
+    //一排条件变量槽used：这个槽是否在使用key：用于查找这个条件变量wait_queue：等待这个条件的进程队列
 
-static int p3_mbox_transfer(int idx, void *msg, int length, int send) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    if (idx < 0 || idx >= MBOX_NUM || !p3_mboxes[idx].used || length < 0 || length > MAX_MBOX_LENGTH) return -1; // [P3必要配套修改] 一次请求必须能装入完整缓冲。
-    if (!p3_mbox_refs[current_running - pcb][idx]) return -1; // [P3必要配套修改] send/recv 只能用于当前进程已 open 的信箱。
-    mailbox_t *box = &p3_mboxes[idx]; // [P3必要配套修改] 取得同名共享对象。
-    unsigned char *bytes = msg; // [P3必要配套修改] 信箱传的是字节，不解析测试程序的私有消息格式。
-    int blocked = 0; // [P3必要配套修改] 任务书测试要求返回阻塞次数，不是复制字节数。
-    p3_mutex_acquire(&box->mutex); // [P3必要配套修改] 对 ring 指针、count、整段复制进行互斥保护。
-    while (send ? MAX_MBOX_LENGTH - box->count < length : box->count < length) { // [P3必要配套修改] 必须满足整个请求；醒来后竞争会改变条件。
-        ++blocked; // [P3必要配套修改] 记录一次睡眠等待。
-        p3_condition_wait(send ? &box->not_full : &box->not_empty, &box->mutex); // [P3必要配套修改] 原子释放锁、等待、重新加锁。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-    for (int i = 0; i < length; ++i) { // [P3必要配套修改] 同一请求的字节一次完成，不与另一发送者交错。
-        if (send) { // [P3必要配套修改] 向环形缓冲尾部写入。
-            box->buffer[box->tail] = bytes[i]; // [P3必要配套修改] 写一个字节。
-            box->tail = (box->tail + 1) % MAX_MBOX_LENGTH; // [P3必要配套修改] 末端回绕到 0。
-        } else { // [P3必要配套修改] 从环形缓冲头部取出。
-            bytes[i] = box->buffer[box->head]; // [P3必要配套修改] 读一个字节。
-            box->head = (box->head + 1) % MAX_MBOX_LENGTH; // [P3必要配套修改] 末端回绕到 0。
-        } // [P3必要配套修改] 与本块的流程和接口配套。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-    box->count += send ? length : -length; // [P3必要配套修改] 复制完成后统一提交已有字节数。
-    p3_condition_broadcast(send ? &box->not_empty : &box->not_full); // [P3必要配套修改] 各请求长度不同，广播后让各自 while 重检。
-    p3_mutex_release(&box->mutex); // [P3必要配套修改] 释放或交接信箱锁。
-    return blocked; // [P3必要配套修改] 返回实际发生的阻塞次数。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    for (int i = 0; i < CONDITION_NUM; ++i)
+        list_init(&p3_conditions[i].wait_queue);//初始化为空列表
+}
 
-int do_mbox_send(int idx, void *msg, int length) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    return p3_mbox_transfer(idx, msg, length, 1); // [P3必要配套修改] 复用整段发送路径。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+int do_condition_init(int key)
+{
+    for (int i = 0; i < CONDITION_NUM; ++i)
+        if (p3_conditions[i].used && p3_conditions[i].key == key)
+            return i;
 
-int do_mbox_recv(int idx, void *msg, int length) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    return p3_mbox_transfer(idx, msg, length, 0); // [P3必要配套修改] 复用整段接收路径。
-} // [P3必要配套修改] 与本块的流程和接口配套。
+    for (int i = 0; i < CONDITION_NUM; ++i) {
+        if (p3_conditions[i].used)
+            continue;
 
-void p3_cleanup_locks(pid_t pid) // [P3必要配套修改] 与本块的流程和接口配套。
-{ // [P3必要配套修改] 与本块的流程和接口配套。
-    for (int i = 0; i < LOCK_NUM; ++i) if (mlocks[i].owner == pid) p3_mutex_release(&mlocks[i]); // [P3必要配套修改] 退出者持有的用户锁逐个 FIFO 交接。
-    int slot = 0; // [P3必要配套修改] 找到要清理的 PCB 槽，而不是误用调用 kill 的进程槽。
-    while (slot < NUM_MAX_TASK && pcb[slot].pid != pid) ++slot; // [P3必要配套修改] PID 递增，与下标不相同。
-    if (slot == NUM_MAX_TASK) return; // [P3必要配套修改] 只清理真实用户 PCB。
-    for (int i = 0; i < MBOX_NUM; ++i) { // [P3必要配套修改] 处理每个信箱的锁持有权与引用。
-        if (!p3_mboxes[i].used) continue; // [P3必要配套修改] 空对象不访问其未初始化队列。
-        if (p3_mboxes[i].mutex.owner == pid) p3_mutex_release(&p3_mboxes[i].mutex); // [P3必要配套修改] 被杀进程可能在条件醒后持有信箱锁。
-        p3_mboxes[i].references -= p3_mbox_refs[slot][i]; // [P3必要配套修改] 释放这个进程的全部 open 引用。
-        p3_mbox_refs[slot][i] = 0; // [P3必要配套修改] 下个复用此 PCB 槽的进程从零开始。
-        if (!p3_mboxes[i].references) p3_mboxes[i].used = 0; // [P3必要配套修改] 没有任何使用者后再回收命名对象。
-    } // [P3必要配套修改] 与本块的流程和接口配套。
-} // [P3必要配套修改] 与本块的流程和接口配套。
-// [P3必要配套修改结束]
+        p3_conditions[i].used = 1;
+        p3_conditions[i].key = key;
+        list_init(&p3_conditions[i].wait_queue);
+
+        return i;
+    }
+
+    return -1;
+}
+
+static void p3_condition_wait(condition_t *cond, mutex_lock_t *mutex)
+{//当前要等待的条件变量，与这个条件配合使用的互斥锁
+    p3_mutex_release(mutex);
+    do_block(&current_running->list, &cond->wait_queue);
+    //加入条件变量等待队列并阻塞
+    p3_mutex_acquire(mutex);//被唤醒后重新取得互斥锁
+}
+
+static void p3_condition_broadcast(condition_t *cond)
+{
+    while (!list_empty(&cond->wait_queue))
+        do_unblock(cond->wait_queue.next);
+}//唤醒所有等待者
+
+void do_condition_wait(int cond_idx, int mutex_idx)
+{//条件变量在 p3_conditions 数组中的下标,互斥锁在 mlocks 数组中的下标
+    if (cond_idx < 0 || cond_idx >= CONDITION_NUM ||
+        !p3_conditions[cond_idx].used ||
+        mutex_idx < 0 || mutex_idx >= LOCK_NUM)
+        return;
+
+    if (mlocks[mutex_idx].owner != current_running->pid)
+        return;//检查当前进程是不是锁的持有者
+
+    p3_condition_wait(&p3_conditions[cond_idx], &mlocks[mutex_idx]);
+}
+
+void do_condition_signal(int idx)
+{
+    if (idx < 0 || idx >= CONDITION_NUM || !p3_conditions[idx].used)
+        return;
+
+    if (!list_empty(&p3_conditions[idx].wait_queue))
+        do_unblock(p3_conditions[idx].wait_queue.next);
+}//如果等待队列不为空,唤醒队首的一个进程。
+
+void do_condition_broadcast(int idx)
+{
+    if (idx >= 0 && idx < CONDITION_NUM && p3_conditions[idx].used)
+        p3_condition_broadcast(&p3_conditions[idx]);
+}//唤醒全部进程
+
+void do_condition_destroy(int idx)
+{
+    if (idx < 0 || idx >= CONDITION_NUM || !p3_conditions[idx].used)
+        return;
+
+    p3_condition_broadcast(&p3_conditions[idx]);
+    //唤醒条件变量等待队列中的进程
+    p3_conditions[idx].used = 0;
+}
+
+void init_mbox(void)
+{
+    memset(p3_mboxes, 0, sizeof(p3_mboxes));
+//信箱表里面是信箱槽name	信箱名称
+//used	这个槽是否正在使用
+//buffer	存放数据的缓冲区
+//head	下一次从哪里读取数据
+//tail	下一次往哪里写入数据
+//count	当前信箱里有多少字节
+//mutex	保护信箱数据的互斥锁
+//not_full	等待信箱有足够空间的条件变量
+//not_empty	等待信箱有足够数据的条件变量
+//references	信箱总共被打开了多少次、尚未关闭
+    memset(p3_mbox_refs, 0, sizeof(p3_mbox_refs));
+//例p3_mbox_refs[2][3] = 1;
+//PCB 槽 2 对应的进程，对信箱槽 3 有 1 次尚未关闭的 open。
+}
+
+int do_mbox_open(char *name)//打开或创建一个信箱
+{
+    if (!name || strlen(name) >= sizeof(p3_mboxes[0].name))
+        return -1;
+
+    int idx = 0;
+
+    while (idx < MBOX_NUM &&
+           (!p3_mboxes[idx].used || strcmp(name, p3_mboxes[idx].name)))
+        ++idx;
+
+    if (idx == MBOX_NUM) {//查到数组末尾
+        for (idx = 0; idx < MBOX_NUM && p3_mboxes[idx].used; ++idx) {}
+
+        if (idx == MBOX_NUM)
+            return -1;
+
+        mailbox_t *box = &p3_mboxes[idx];//用指针指向新信箱
+
+        memset(box, 0, sizeof(*box));
+        strcpy(box->name, name);
+        spin_lock_init(&box->mutex.lock);
+        list_init(&box->mutex.block_queue);
+        list_init(&box->not_full.wait_queue);
+        list_init(&box->not_empty.wait_queue);
+
+        box->used = 1;
+    }
+
+    ++p3_mboxes[idx].references;//这个信箱的总打开引用数加 1
+    ++p3_mbox_refs[current_running - pcb][idx];//当前进程对这个信箱的打开引用数加 1。
+
+    return idx;
+}
+
+void do_mbox_close(int idx)//关闭一个信箱
+{
+    if (idx < 0 || idx >= MBOX_NUM || !p3_mboxes[idx].used)
+        return;
+
+    int slot = current_running - pcb;
+    //找当前进程的 PCB 槽号
+
+    if (!p3_mbox_refs[slot][idx])
+        return;
+
+    --p3_mbox_refs[slot][idx];
+
+    if (--p3_mboxes[idx].references == 0)
+        p3_mboxes[idx].used = 0;
+}
+
+//idx	信箱编号
+//msg	数据所在的内存地址
+//length	要发送或接收的字节数
+//send	1 表示发送，0 表示接收
+static int p3_mbox_transfer(int idx, void *msg, int length, int send)
+{
+    if (idx < 0 || idx >= MBOX_NUM || !p3_mboxes[idx].used ||
+        length < 0 || length > MAX_MBOX_LENGTH)
+        return -1;
+
+    if (!p3_mbox_refs[current_running - pcb][idx])
+        return -1;//检查当前进程是否打开过信箱
+
+    mailbox_t *box = &p3_mboxes[idx];
+    unsigned char *bytes = msg;
+    int blocked = 0;//记录这次操作因为条件不满足而阻塞等待了多少次。
+
+    p3_mutex_acquire(&box->mutex);
+
+    while (send ? MAX_MBOX_LENGTH - box->count < length//总容量-已存字节数
+                : box->count < length) {//已有的数据是否少于需要读取的字节数
+        ++blocked;
+
+        p3_condition_wait(send ? &box->not_full : &box->not_empty,
+                          &box->mutex);
+    }
+
+    for (int i = 0; i < length; ++i) {
+        if (send) {
+            box->buffer[box->tail] = bytes[i];
+            //把用户数据的第 i 个字节写到信箱缓冲区的 tail 位置
+            box->tail = (box->tail + 1) % MAX_MBOX_LENGTH;
+            //让写入位置向后移动一格。% 用来让位置走到末尾后回到开头
+        } else {
+            bytes[i] = box->buffer[box->head];
+            //从信箱的 head 位置取出一个字节，放入用户提供的缓冲区。
+            box->head = (box->head + 1) % MAX_MBOX_LENGTH;
+        }
+    }
+
+    box->count += send ? length : -length;
+
+    p3_condition_broadcast(send ? &box->not_empty : &box->not_full);
+    p3_mutex_release(&box->mutex);
+
+    return blocked;
+}
+
+int do_mbox_send(int idx, void *msg, int length)
+{
+    return p3_mbox_transfer(idx, msg, length, 1);//把 msg 指向的 length 个字节发送到 idx 号信箱。
+}
+
+int do_mbox_recv(int idx, void *msg, int length)
+{
+    return p3_mbox_transfer(idx, msg, length, 0);//从 idx 号信箱取出 length 个字节，写入 msg 指向的内存
+}
+
+
+
+
+//进程退出或被杀时清理
+void p3_cleanup_locks(pid_t pid)
+{
+    for (int i = 0; i < LOCK_NUM; ++i)
+        if (mlocks[i].owner == pid)
+            p3_mutex_release(&mlocks[i]);
+    //释放它持有的普通互斥锁
+
+    int slot = 0;//从 PCB 数组第 0 个槽开始找
+//根据 PID 找对应的 PCB 槽
+    while (slot < NUM_MAX_TASK && pcb[slot].pid != pid)
+        ++slot;
+
+    if (slot == NUM_MAX_TASK)
+        return;
+
+        //依次处理信箱表中的每一个槽。
+    for (int i = 0; i < MBOX_NUM; ++i) {
+        if (!p3_mboxes[i].used)
+            continue;
+//跳过未使用的
+        if (p3_mboxes[i].mutex.owner == pid)
+            p3_mutex_release(&p3_mboxes[i].mutex);
+        //如果被清理进程持有信箱锁，就释放
+
+        p3_mboxes[i].references -= p3_mbox_refs[slot][i];
+        p3_mbox_refs[slot][i] = 0;//引用记录
+
+        if (!p3_mboxes[i].references)
+            p3_mboxes[i].used = 0;//总引用数变成 0，就把它标记为未使用
+    }
+}

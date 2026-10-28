@@ -6,7 +6,6 @@
   /* TODO: [p2-task3] save all general purpose registers here! */
   /* HINT: Pay attention to the function of tp and sp, and save them carefully! */
 
-
 //U态路径	找回PCB，保存用户sp，换内核栈 用户程序进入内核后，需要使用自己的内核栈
 //S态路径	保持当前内核栈，保存被打断时的sp	内核已经在用栈，不能重新加载旧位置
   csrrw tp, CSR_SSCRATCH, tp // 交换tp和sscratch。
@@ -231,11 +230,6 @@ ENTRY(switch_to)
   ld s11, SWITCH_TO_S11(sp) 
   ld sp, SWITCH_TO_SP(sp) // 恢复记录的 switch 帧基址；框架下一行加 112 回收此帧。
   //恢复ra、s0—s11、sp，sp加112，撤掉B的switch帧，ret，沿着ra继续执行
-
-
-
-
-
   addi sp, sp, SWITCH_TO_SIZE
   jr ra
 ENDPROC(switch_to)
@@ -246,8 +240,8 @@ ENTRY(ret_from_exception)
 
 
 
-  call p3_sync_icache // [P3修改] 有新 ELF 装入才在本核 fence.i；检查时仍持大内核锁。
-  call unlock_kernel // [P3修改] 换栈和共享状态修改已经结束，恢复用户寄存器前释放大内核锁。
+  call p3_sync_icache //检查是否有新装载的代码需要在当前核上进行同步
+  call unlock_kernel //释放大内核锁。
 
 
 
@@ -257,27 +251,15 @@ ENTRY(ret_from_exception)
 
   RESTORE_CONTEXT // 此时 sp 指向 288B trap 帧，统一恢复首次/中断/系统调用现场。
   sret // 按 sepc 跳回代码，按 SPP 选择 U/S 态，SPIE 恢复中断开关。
-
-
-
-
 ENDPROC(ret_from_exception)
-
 ENTRY(exception_handler_entry)
-
   /* TODO: [p2-task3] save context via the provided macro */
-
-
-
   SAVE_CONTEXT // 必须先保存原寄存器，再准备 C 函数实参。
 
 
 
-  call lock_kernel // [P3修改] 先在本核私有栈保存现场，再等待大内核锁，不能把用户计算也锁住。
-  call p3_check_killed // [P3修改] 远端 kill 在安全内核入口生效，避免回收仍被使用的栈。
-
-
-
+  call lock_kernel //取得大内核锁
+  call p3_check_killed // 检查是否收到终止请求
 
 
 
@@ -289,29 +271,15 @@ ENTRY(exception_handler_entry)
    * ret_from_exception when interrupt_help complete.
    */
 
-
-
   la ra, ret_from_exception // 给 C 异常服务预置返回地址，服务返回后统一恢复。
-
-
-
-
-
 
   /* TODO: [p2-task3] call interrupt_helper
    * NOTE: don't forget to pass parameters for it.
    */
 
-
-
   mv a0, sp // 第一个 C 参数指向本任务 trap 帧。
   ld a1, OFFSET_REG_SBADADDR(sp) // 第二个参数是 stval。
   ld a2, OFFSET_REG_SCAUSE(sp) // 第三个参数是 scause。
   tail interrupt_helper // 尾跳不覆盖预置 ra；helper 返回至 ret_from_exception。
-
-
-
-
-
 
 ENDPROC(exception_handler_entry)
