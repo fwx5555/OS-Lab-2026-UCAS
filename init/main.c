@@ -55,7 +55,7 @@ static void init_task_info(void)
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
-    const uintptr_t app_info_mem = 0x50400000;
+    const uintptr_t app_info_mem = pa2kva(0x50400000); // P4: boot 缓冲区改用 KVA
     int tasknum = *(volatile int *)app_info_mem;
     task_info_t *src = (task_info_t *)(app_info_mem + 8);
 
@@ -101,6 +101,11 @@ static void init_pcb_stack(
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
+    // P4-task1 第一阶段只验证单核 VM 启动：PC/SP 均已到高地址。
+    // SMP 后续必须等所有核离开低地址入口，再共同撤销该映射。
+    PTE *kernel_pgdir = (PTE *)pa2kva(PGDIR_PA);
+    kernel_pgdir[(0x50000000ul & VA_MASK) >> 30] = 0;
+    local_flush_tlb_all();
 
 
 
@@ -122,8 +127,10 @@ static void init_pcb(void)
     list_init(&pid0_pcb.list); //   初始化两类队列节点。
     list_init(&pid0_pcb.wait_list); //   pid0 没有用户退出等待者，但仍保持结构合法。
     p3_current[0] = &pid0_pcb; //   记录 CPU0 正在使用的 PCB，供双核回收检查。
+#if 0 // P4-task1 cont.: 完成私有用户页表和 loader 后恢复下面的 P3 启动代码。
     char *shell_args[] = {"shell"}; //   A-Core 参数包含程序名，argc=1。
     assert(do_exec("shell", 1, shell_args) == 1); //   只创建 PID1 Shell，其他程序由 exec 启动。
+#endif
 
 
 

@@ -200,10 +200,10 @@ pid_t do_exec(char *name, int argc, char *argv[])
     pcb_t *task = &pcb[slot];
 
     if (!task->kernel_stack_base)//这个槽还没有记录内核栈页地址
-        task->kernel_stack_base = allocKernelPage(1);
+        task->kernel_stack_base = allocPage(1) /* P4: 统一页分配接口 */;
 
     if (!task->user_stack_base)
-        task->user_stack_base = allocUserPage(1);
+        task->user_stack_base = allocPage(1) /* P4: 用户 VA 映射留待 task1 cont. */;
 
     ptr_t user_top = task->user_stack_base + PAGE_SIZE;
     ptr_t user_sp = user_top;//4准备用户栈和内核栈

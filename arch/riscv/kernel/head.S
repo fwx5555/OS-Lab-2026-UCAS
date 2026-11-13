@@ -37,7 +37,10 @@ la t1, __BSS_END__//主核清零 BSS
 /* TODO: [p1-task2] setup C environment */
  call get_current_cpu_id
 
-    li sp, KERNEL_STACK//初始化栈指针寄存器
+    li sp, KERNEL_STACK
+    /* P4: 高地址入口先换高地址栈，再撤销低地址临时映射。 */
+    li t0, 0xffffffc000000000
+    add sp, sp, t0//初始化栈指针寄存器
     beqz a0, 3f//主核去3
 
     li t0, 4096//从核把栈顶向低地址移动 4096 字节

@@ -76,42 +76,60 @@ typedef uint64_t PTE;
 static inline uintptr_t kva2pa(uintptr_t kva)
 {
     /* TODO: [P4-task1] */
+    // P4: 固定偏移直接映射，PTE 中只能保存物理页号。
+    return kva - 0xffffffc000000000ul;
 }
 
 static inline uintptr_t pa2kva(uintptr_t pa)
 {
     /* TODO: [P4-task1] */
+    // P4: 开启分页后，C 指针使用内核虚拟地址。
+    return pa + 0xffffffc000000000ul;
 }
 
 /* get physical page addr from PTE 'entry' */
 static inline uint64_t get_pa(PTE entry)
 {
     /* TODO: [P4-task1] */
+    // Sv39 的 PPN 位于 PTE[53:10]，物理页地址低 12 位补零。
+    return ((entry >> _PAGE_PFN_SHIFT) & ((1ul << 44) - 1)) << NORMAL_PAGE_SHIFT;
 }
 
 /* Get/Set page frame number of the `entry` */
 static inline long get_pfn(PTE entry)
 {
     /* TODO: [P4-task1] */
+    return (entry >> _PAGE_PFN_SHIFT) & ((1ul << 44) - 1);
 }
 static inline void set_pfn(PTE *entry, uint64_t pfn)
 {
     /* TODO: [P4-task1] */
+    // 只改 PPN，保留属性位；上层目录项和叶项共用。
+    const uint64_t mask = ((1ul << 44) - 1) << _PAGE_PFN_SHIFT;
+    *entry = (*entry & ~mask) | ((pfn << _PAGE_PFN_SHIFT) & mask);
 }
 
 /* Get/Set attribute(s) of the `entry` */
 static inline long get_attribute(PTE entry, uint64_t mask)
 {
     /* TODO: [P4-task1] */
+    return entry & mask;
 }
 static inline void set_attribute(PTE *entry, uint64_t bits)
 {
     /* TODO: [P4-task1] */
+    // 替换低 10 位属性，保持物理页号不变。
+    const uint64_t mask = (1ul << _PAGE_PFN_SHIFT) - 1;
+    *entry = (*entry & ~mask) | (bits & mask);
 }
 
 static inline void clear_pgdir(uintptr_t pgdir_addr)
 {
     /* TODO: [P4-task1] */
+    // 开启分页前也会调用，不依赖 memset 或全局地址。
+    PTE *pgdir = (PTE *)pgdir_addr;
+    for (unsigned i = 0; i < NUM_PTE_ENTRY; ++i)
+        pgdir[i] = 0;
 }
 
 #endif  // PGTABLE_H
