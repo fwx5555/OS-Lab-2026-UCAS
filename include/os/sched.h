@@ -88,6 +88,16 @@ typedef struct pcb
     /* time(seconds) to wake up sleeping PCB */
     uint64_t wakeup_time;
 
+    /* p4 begin: 每个线程有独立栈和 TID，同进程共享地址空间 */
+    // 根表和进程记录由同一组线程共享。
+    uintptr_t pgdir;
+    struct p4_process *process;
+    // TID 区分执行流，用于线程等待和判定锁的持有者。
+    pid_t tid;
+    // 分别记这个线程能否被等待、是否已被一个等待者认领。
+    int joinable;
+    int join_claimed;
+    /* p4 end */
 } pcb_t;
 
 /* ready queue to run */
@@ -121,7 +131,10 @@ extern pid_t do_exec(char *name, int argc, char *argv[]);
 extern void do_exit(void);
 extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
-extern void do_process_show();
+/* p4 begin: 返回 ps 表格后的第一行 */
+// 返回表格后的第一空行，供 Shell 放下一次提示符。
+extern int do_process_show(void);
+/* p4 end */
 extern pid_t do_getpid();
 
 
@@ -134,7 +147,16 @@ extern void lock_kernel(void); //   所有可调度内核路径使用同一把�
 extern void unlock_kernel(void); //   返回 U 态或 idle 前释放，换栈过程中不提前释放。
 extern void p3_check_killed(void); //   另一个核收到 kill 后，在安全的内核入口退出。
 extern void p3_secondary_main(void); //   第二核只做本核寄存器、idle 和定时器初始化。
-extern void p3_cleanup_locks(pid_t pid); //   退出时交接互斥锁、回收该进程打开的信箱引用。
+/* p4 begin: 区分线程和进程的资源归属 */
+// 创建时给出用户入口、参数和返回入口，等待时只需 TID。
+extern pid_t do_thread_create(uintptr_t entry, uintptr_t arg, uintptr_t return_pc);
+extern int do_thread_join(pid_t tid);
+extern void do_thread_exit(void);
+// 进程槽定位共享信箱引用，退出清理同时区分线程资源和进程资源。
+extern int p4_process_slot(const pcb_t *task);
+extern void p4_cleanup_thread_locks(pcb_t *task);
+extern void p4_cleanup_process_mboxes(int slot);
+/* p4 end */
 extern pcb_t *p3_this_idle(void); //   调度空队列时选择本核自己的 idle。
 extern void p3_sync_icache(void); //   新代码装载后每核同步一次取指视图，普通 trap 不反复 fence.i。
 

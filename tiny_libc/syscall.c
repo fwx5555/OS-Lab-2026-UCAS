@@ -190,19 +190,22 @@ int  sys_waitpid(pid_t pid)
 }
 
 
-void sys_ps(void)
+/* p4 begin: 传回内核返回的第一空行 */
+int sys_ps(void)
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_ps */
 
 
 
-    invoke_syscall(SYSCALL_PS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); //   按 syscall.h 编号经 a7/ecall 进入内核，参数仍走 a0-a4。
+    // 把内核的返回值交给 Shell，它是表格后可写提示符的行号。
+    return invoke_syscall(SYSCALL_PS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
 
 
 
 
 }
 
+/* p4 end */
 pid_t sys_getpid()
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_getpid */
@@ -404,6 +407,27 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 
 
 }
+
+/* p4 begin: 复用已有 ecall 通道 */
+pid_t sys_thread_create(void (*entry)(void *), void *arg, void (*return_pc)(void))
+{
+    // 依次传线程函数、参数和函数返回后要去的入口。
+    return invoke_syscall(SYSCALL_THREAD_CREATE, (long)entry, (long)arg,
+                          (long)return_pc, IGNORE, IGNORE);
+}
+
+int sys_thread_join(pthread_t thread)
+{
+    // 只传 TID，内核负责检查目标并在它退出前阻塞调用者。
+    return invoke_syscall(SYSCALL_THREAD_JOIN, thread, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+void sys_thread_exit(void)
+{
+    // 线程函数跑完后调用这个入口，让内核收尾并切走当前线程。
+    invoke_syscall(SYSCALL_THREAD_EXIT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+/* p4 end */
 
 void* sys_shmpageget(int key)
 {

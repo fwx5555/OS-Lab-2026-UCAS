@@ -70,7 +70,9 @@ DIR_TEST_PROJ   = $(DIR_TEST)/test_project$(PROJECT_IDX)
 
 BOOTLOADER_ENTRYPOINT   = 0x50200000
 KERNEL_ENTRYPOINT       = 0xffffffc050202000
-USER_ENTRYPOINT         = 0x200000
+# p4 begin: A-Core 的用户程序链接入口（任务书 4.3）
+USER_ENTRYPOINT         = 0x10000
+# p4 end
 
 # -----------------------------------------------------------------------
 # UCAS-OS Kernel Source Files

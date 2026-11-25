@@ -6,6 +6,10 @@
 #include <printk.h>
 #include <assert.h>
 #include <screen.h>
+/* p4 begin: 缺页异常处理需要页表和特权状态 */
+#include <os/mm.h>
+#include <csr.h>
+/* p4 end */
 
 handler_t irq_table[IRQC_COUNT];
 handler_t exc_table[EXCC_COUNT];
@@ -57,6 +61,28 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 
 }
 
+/* p4 begin: 用户态取指、读和写缺页统一处理，成功后重试原指令 */
+static void handle_page_fault(regs_context_t *regs, uint64_t stval, uint64_t scause)
+{
+    // SPP 表明异常前在 S 态时，交给通用内核异常诊断。
+    if (regs->sstatus & SR_SPP) {
+        handle_other(regs, stval, scause);
+        return;
+    }
+    // 取指要求 X，写入要求 W，其余的读缺页要求 R。
+    unsigned permission = scause == EXCC_INST_PAGE_FAULT ? _PAGE_EXEC :
+                          scause == EXCC_STORE_PAGE_FAULT ? _PAGE_WRITE : _PAGE_READ;
+    // 用当前进程根表处理 stval 中的故障地址，成功后保留 sepc 重试。
+    if (p4_resolve_page_fault(current_running->pgdir, stval, permission) == 0)
+        return;
+
+    // 无法修复时记录 PID、地址和原因，结束发生故障的进程。
+    printk("[p4] user page fault: pid=%d va=0x%lx cause=%lu\n",
+           current_running->pid, stval, scause);
+    do_exit();
+}
+/* p4 end */
+
 void init_exception()
 {
     /* TODO: [p2-task3] initialize exc_table */
@@ -68,6 +94,12 @@ void init_exception()
         exc_table[i] = handle_other; // 没有空函数指针。
     } // 完成异常表默认初始化。
     exc_table[EXCC_SYSCALL] = handle_syscall; // irq.h 定义 U 态 ecall 原因号 8。
+    /* p4 begin: 挂接三种 RISC-V 缺页原因 */
+    // 三种硬件缺页异常都交给同一个处理入口。
+    exc_table[EXCC_INST_PAGE_FAULT] = handle_page_fault;
+    exc_table[EXCC_LOAD_PAGE_FAULT] = handle_page_fault;
+    exc_table[EXCC_STORE_PAGE_FAULT] = handle_page_fault;
+    /* p4 end */
 
 
 

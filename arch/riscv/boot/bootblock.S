@@ -1,9 +1,14 @@
 #include <asm/biosdef.h>
+/* p4 begin: 读取新的应用目录记录大小 */
+// 从共享镜像布局取得应用目录条目的字节数。
+#include "../../../include/os/image_layout.h"
+/* p4 end */
 
 // os size location (os_size could be sectors [p1-task3] or bytes [p1-task4])
 .equ os_size_loc, 0x502001fc
 
 // kernel address (move kernel to here, and jmp here to start kernel)
+// 内核读入的物理地址，也是随后跳入的入口地址。
 .equ kernel, 0x50202000
 
 // BIOS function entry (jump here to use BIOS APIs)
@@ -24,14 +29,36 @@ main:
 	jal bios_func_entry
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
+	/* p4 begin: BIOS 单次最多读取 64 个扇区 */
+	// 从镜像头读内核字节数，加 511 后右移 9 位，向上取整成扇区数。
 	li t0, os_size_loc
-	lhu a1, 0(t0)             // Task 4 中这里记录 kernel 字节数
-	addi a1, a1, 511
-	srli a1, a1, 9            // 向上取整为 512B 扇区数
-	li a0, kernel
-	li a2, 1                  // sector 0 属于 bootblock
+	lhu s1, 0(t0)
+	addi s1, s1, 511
+	srli s1, s1, 9
+	// s0 记录本批写入地址，s2 记录当前读盘扇区，内核从扇区 1 开始。
+	li s0, kernel
+	li s2, 1
+.Lp4_read_kernel:
+	// 还有扇区才继续，每批取剩余量与 64 的较小值。
+	beqz s1, .Lp4_kernel_read_done
+	li s3, 64
+	bgeu s1, s3, .Lp4_read_chunk
+	mv s3, s1
+.Lp4_read_chunk:
+	// 按 BIOS 约定传目标物理地址、本批扇区数和起始扇区。
+	mv a0, s0
+	mv a1, s3
+	mv a2, s2
 	li a7, BIOS_SDREAD
 	jal bios_func_entry
+	// 一扇区是 512 字节，更新下批地址、扇区和剩余量。
+	slli t0, s3, 9
+	add s0, s0, t0
+	sub s1, s1, s3
+	add s2, s2, s3
+	j .Lp4_read_kernel
+.Lp4_kernel_read_done:
+	/* p4 end */
 
 	// TODO: [p1-task4] load task-related arguments and pass them to kernel
 	.equ task_num_loc, 0x502001f6
@@ -45,7 +72,10 @@ main:
 
 	li t3, task_num_loc
 	lhu t4, 0(t3)
-	li t5, 48                 // sizeof(task_info_t)
+	/* p4 begin: 目录记录包含 p_memsz 和 p_flags */
+	// 每条目录现在还带驻内存长度和权限，读取长度按新大小算。
+	li t5, P4_TASK_RECORD_BYTES
+	/* p4 end */
 	mul t4, t4, t5
 	addi t4, t4, 8            // 8B header + task_info_t 数组
 	add t4, t4, t2
@@ -58,6 +88,10 @@ main:
 	jal bios_func_entry
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
+	/* p4 begin: boot_kernel 接收的是主核 hartid */
+	// BIOS 调用已用过 a0，跳转前放回主核的 hartid。
+	li a0, 0
+	/* p4 end */
 	li t0, kernel
 	jr t0                      // 不需要返回到 bootblock
 	/************************************************************/

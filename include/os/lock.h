@@ -47,7 +47,9 @@ typedef struct mutex_lock
     spin_lock_t lock;
     list_head block_queue;
     int key;
-    pid_t owner; //P3.持有者 PID。
+    /* p4 begin: 互斥锁由线程持有 */
+    pid_t owner;
+    /* p4 end */
 } mutex_lock_t;
 
 void init_locks(void);

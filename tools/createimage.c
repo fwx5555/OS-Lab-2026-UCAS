@@ -5,6 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* p4 begin: 镜像元数据与内核共用布局 */
+// 使用固定宽度整数，并与 Boot Block 共用镜像布局定义。
+#include <stdint.h>
+#include "../include/os/image_layout.h"
+/* p4 end */
 
 #define IMAGE_FILE "./image"
 #define ARGS "[--extended] [--vm] <bootblock> <executable-file> ..."
@@ -23,7 +28,17 @@ typedef struct {
     uint32_t offset;    
     uint32_t size;
     uint64_t entry;
-} task_info_t;          //48B
+    /* p4 begin: 保存 ELF p_memsz 和 p_flags */
+    // memsz 决定用户映射长度，flags 决定映射权限。
+    uint32_t memsz;
+    uint32_t flags;
+    /* p4 end */
+} task_info_t;
+
+/* p4 begin: 核对 Boot Block 使用的记录步长 */
+// 编译时核对结构体大小，防止读写双方用不同的目录步长。
+_Static_assert(sizeof(task_info_t) == P4_TASK_RECORD_BYTES, "image task record layout");
+/* p4 end */
 
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
@@ -83,6 +98,11 @@ int main(int argc, char **argv)
 static void create_image(int nfiles, char *files[])
 {
     int tasknum = nfiles - 2;
+    /* p4 begin: 应用数量必须能装入任务信息表 */
+    // 镜像里的程序数必须装得进预分配的任务目录。
+    if (tasknum > TASK_MAXNUM)
+        error("too many user programs");
+    /* p4 end */
     int nbytes_kernel = 0;
     int phyaddr = 0;//当前镜像已写入的字节数。在写当前 ELF 前记录它，就得到当前文件的起点。
     FILE *fp = NULL, *img = NULL;
@@ -128,6 +148,20 @@ static void create_image(int nfiles, char *files[])
 
             if (phdr.p_type != PT_LOAD) continue;
 
+            /* p4 begin: 按任务书支持课程链接脚本生成的单 LOAD 用户程序 */
+            // taskidx 有效时才为用户程序填写目录的段信息。
+            if (taskidx >= 0) {
+                // 只接受一个从入口开始的加载段，并校验文件长度能装进内存段。
+                if (taskinfo[taskidx].memsz || !phdr.p_memsz ||
+                    phdr.p_memsz > UINT32_MAX || phdr.p_filesz > phdr.p_memsz ||
+                    phdr.p_vaddr != taskinfo[taskidx].entry)
+                    error("%s: expected one PT_LOAD starting at the entry address", *files);
+                // 从 ELF 段头保存驻内存长度和权限，运行时由 loader 使用。
+                taskinfo[taskidx].memsz = get_memsz(phdr);
+                taskinfo[taskidx].flags = phdr.p_flags;
+            }
+            /* p4 end */
+
             /* write segment to the image */
             write_segment(phdr, fp, img, &phyaddr);
 
@@ -140,6 +174,11 @@ static void create_image(int nfiles, char *files[])
 
 
         if (taskidx >= 0) {
+            /* p4 begin: 检查用户程序确有加载段 */
+            // 处理完所有段仍无驻内存长度，说明程序没有可加载段。
+            if (!taskinfo[taskidx].memsz)
+                error("%s: missing loadable user segment", *files);
+            /* p4 end */
             taskinfo[taskidx].size = phyaddr - file_start;
         }//phyaddr 已推进到当前应用末尾，因此“末尾减开头”得到应用实际写入的字节数。
 
@@ -242,7 +281,16 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
     int app_info_offset = ftell(img);//当前位置就是接下来 App Info 的起始字节偏移
-    int header[2] = {tasknum, 0};  
+    /* p4 begin: swap 紧跟应用目录并按扇区对齐，避免覆盖程序与元数据 */
+    // 首扇区用 16 位记内核字节数，超出会被截断，先报错。
+    if (nbytes_kernel > UINT16_MAX)
+        error("kernel too large for bootblock byte count");
+    // 把目录尾部向上对齐到扇区边界，得到 swap 起始 LBA。
+    unsigned swap_sector = NBYTES2SEC(app_info_offset + 8 +
+                                      tasknum * P4_TASK_RECORD_BYTES);
+    // 两个 32 位头字段依次提供应用总数和 swap 起点。
+    uint32_t header[2] = {(uint32_t)tasknum, swap_sector};
+    /* p4 end */
     unsigned short kernel_bytes = (unsigned short)nbytes_kernel;//4B转换2B，准备写进 Boot Block 的 0x1fc～0x1fd
 
     unsigned short task_count = (unsigned short)tasknum;//另存一份 2B 应用数，供 Boot Block 计算要读多少目录数据
@@ -250,9 +298,10 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     //原框架定义的 0x55, 0xaa 启动签名，仍须位于首扇区最后两字节
 
 
-    //App Info 写在所有应用之后。其长度是 8 + tasknum×48 字节
+    /* p4 begin: 应用目录写在所有程序之后，带 8 字节头与定长记录 */
     fwrite(header, sizeof(header), 1, img);
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
+    /* p4 end */
 
     // 首扇区最后 10 字节,从0x1fc-6=0x1f6，从那里连续写2,4,2,2B
     fseek(img, OS_SIZE_LOC - 6, SEEK_SET);
@@ -260,6 +309,14 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     fwrite(&app_info_offset, sizeof(app_info_offset), 1, img); // 0x1f8
     fwrite(&kernel_bytes, sizeof(kernel_bytes), 1, img);   // 0x1fc
     fwrite(signature, sizeof(signature), 1, img);          // 0x1fe
+
+    /* p4 begin: 在 QEMU 镜像末尾预留 swap 区 */
+    // 按交换槽数算镜像应到达的末尾，把交换区一并留出来。
+    long image_end = ((long)swap_sector + P4_SWAP_PAGES * P4_SECTORS_PER_PAGE) * SECTOR_SIZE;
+    // 在最后一个字节写 0，使虚拟磁盘长度覆盖全部交换槽。
+    if (fseek(img, image_end - 1, SEEK_SET) || fputc(0, img) == EOF)
+        error("cannot extend image for swap");
+    /* p4 end */
 
     if (options.extended) {
         printf("kernel: %u bytes, app-info: offset 0x%x, tasks: %d\n",

@@ -96,8 +96,9 @@ int main(void)
             } // [P3修改] 命令区清理完成。
             sys_move_cursor(0, SHELL_BEGIN + 1); // [P3修改] ps命令和结果从分隔线下方开始。
             printf("> root@UCAS_OS: ps\n"); // [P3修改] 保留命令回显，表头接在下一行。
-            sys_ps(); // [P3修改] 内核在当前下方光标位置打印PID、状态、核号和名称。
-            command_row = SHELL_BEGIN + 20; // [P3修改] 为命令、表头、16个PCB和2个idle预留20行；末尾统一再加3行放新提示符。 
+            /* p4 begin: 下方命令区内，提示符紧接实际的 ps 表格 */
+            command_row = sys_ps() - 3; // 抵消本轮末尾统一的 +3。
+            /* p4 end */
         } 
         else if (count && !strcmp(words[0], "exec")) { 
             int background = count > 2 && !strcmp(words[count - 1], "&"); //是否&

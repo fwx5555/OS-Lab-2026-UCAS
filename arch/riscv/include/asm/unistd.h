@@ -34,5 +34,10 @@
 #define SYSCALL_MBOX_RECV 55
 #define SYSCALL_SHM_GET 56
 #define SYSCALL_SHM_DT 57
+/* p4 begin: 线程的创建、等待与返回 */
+#define SYSCALL_THREAD_CREATE 58
+#define SYSCALL_THREAD_JOIN   59
+#define SYSCALL_THREAD_EXIT   60
+/* p4 end */
 
 #endif

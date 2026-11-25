@@ -99,6 +99,7 @@ static inline uint64_t get_pa(PTE entry)
 static inline long get_pfn(PTE entry)
 {
     /* TODO: [P4-task1] */
+    // 右移后只保留 44 位页号，供地址转换或读出软件记录的槽号。
     return (entry >> _PAGE_PFN_SHIFT) & ((1ul << 44) - 1);
 }
 static inline void set_pfn(PTE *entry, uint64_t pfn)
@@ -106,6 +107,7 @@ static inline void set_pfn(PTE *entry, uint64_t pfn)
     /* TODO: [P4-task1] */
     // 只改 PPN，保留属性位；上层目录项和叶项共用。
     const uint64_t mask = ((1ul << 44) - 1) << _PAGE_PFN_SHIFT;
+    // 先清除旧页号，再把新页号移进 PPN 字段。
     *entry = (*entry & ~mask) | ((pfn << _PAGE_PFN_SHIFT) & mask);
 }
 
@@ -113,6 +115,7 @@ static inline void set_pfn(PTE *entry, uint64_t pfn)
 static inline long get_attribute(PTE entry, uint64_t mask)
 {
     /* TODO: [P4-task1] */
+    // 掩码里选中的位才返回，用它检查一组页属性。
     return entry & mask;
 }
 static inline void set_attribute(PTE *entry, uint64_t bits)
@@ -120,6 +123,7 @@ static inline void set_attribute(PTE *entry, uint64_t bits)
     /* TODO: [P4-task1] */
     // 替换低 10 位属性，保持物理页号不变。
     const uint64_t mask = (1ul << _PAGE_PFN_SHIFT) - 1;
+    // 把低位属性整体换掉，高位地址字段沿用原值。
     *entry = (*entry & ~mask) | (bits & mask);
 }
 
@@ -128,6 +132,7 @@ static inline void clear_pgdir(uintptr_t pgdir_addr)
     /* TODO: [P4-task1] */
     // 开启分页前也会调用，不依赖 memset 或全局地址。
     PTE *pgdir = (PTE *)pgdir_addr;
+    // 逐个把 512 个表项设为 0，新表开始时没有有效映射。
     for (unsigned i = 0; i < NUM_PTE_ENTRY; ++i)
         pgdir[i] = 0;
 }

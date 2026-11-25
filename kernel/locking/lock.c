@@ -89,26 +89,57 @@ void do_mutex_lock_release(int mlock_idx)
 
 
     extern void p3_mutex_release(mutex_lock_t *lock); //   释放或 FIFO 交接，不允许无持有权解锁。
-    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM && mlocks[mlock_idx].owner == current_running->pid) p3_mutex_release(&mlocks[mlock_idx]); 
-    //   持有者才释放。
+    /* p4 begin: 只有持锁的线程才能释放 */
+    // 槽号有效且调用线程正是 owner 时，才执行释放。
+    if (mlock_idx >= 0 && mlock_idx < LOCK_NUM &&
+        mlocks[mlock_idx].owner == current_running->tid)
+        p3_mutex_release(&mlocks[mlock_idx]);
+    /* p4 end */
 
 }
 
 
 //p3
 #include <os/string.h>
+/* p4 begin: 信箱系统调用使用页表跨地址空间拷贝 */
+#include <os/mm.h>
+/* p4 end */
 
 static barrier_t p3_barriers[BARRIER_NUM];
 static condition_t p3_conditions[CONDITION_NUM];
 static mailbox_t p3_mboxes[MBOX_NUM];//存放
-static int p3_mbox_refs[NUM_MAX_TASK][MBOX_NUM];
-    //哪个 PCB 槽对应的进程，打开了哪个信箱多少次
+/* p4 begin: 同一进程的线程共享信箱打开次数 */
+static int p3_mbox_refs[NUM_MAX_TASK][MBOX_NUM]; // 按进程槽与信箱槽索引。
+// 每个 PCB 单独记进行中的收发，真实下标加一以留出 0 表示空。
+static int p4_mbox_in_flight[NUM_MAX_TASK]; // PCB 槽中的临时引用，以信箱下标 + 1 编码。
+
+static void p4_drop_mbox_reference(int idx)
+{
+    // 扣掉一个引用，最后一个引用消失时就能重用信箱槽。
+    if (--p3_mboxes[idx].references == 0)
+        p3_mboxes[idx].used = 0;
+}
+
+static void p4_finish_mbox_transfer(int task_slot)
+{
+    // 减一还原信箱下标，线程没有未完成的收发时结果为 -1。
+    int idx = p4_mbox_in_flight[task_slot] - 1;
+    if (idx >= 0) {
+        // 先清除 PCB 上的标记，再放下这次收发的临时引用。
+        p4_mbox_in_flight[task_slot] = 0;
+        p4_drop_mbox_reference(idx);
+    }
+}
+/* p4 end */
 
 void p3_mutex_acquire(mutex_lock_t *lock)
 {
     if (spin_lock_try_acquire(&lock->lock)) {
         //取出互斥锁结构体内保存锁状态的成员的地址给函数，尝试取锁
-        lock->owner = current_running->pid;
+        /* p4 begin: 记录真正获得这把锁的线程 */
+        // 用 TID 记录锁归谁，同一个进程的多个线程也要分别竞争。
+        lock->owner = current_running->tid;
+        /* p4 end */
     } else {
         do_block(&current_running->list, &lock->block_queue);
         //当前进程放入这把锁的等待队列
@@ -122,7 +153,10 @@ void p3_mutex_release(mutex_lock_t *lock)
         spin_lock_release(&lock->lock);//清除持有者记录。把锁状态改为空闲。
     } else {
         pcb_t *next = list_entry(lock->block_queue.next, pcb_t, list);
-        lock->owner = next->pid;//锁交给等待队列队首
+        /* p4 begin: FIFO 直接交给队首的线程 */
+        // 把 owner 直接改成队首线程的 TID，唤醒后它就拥有锁。
+        lock->owner = next->tid;
+        /* p4 end */
         do_unblock(&next->list);//唤醒这个进程
     }
 }
@@ -245,8 +279,11 @@ void do_condition_wait(int cond_idx, int mutex_idx)
         mutex_idx < 0 || mutex_idx >= LOCK_NUM)
         return;
 
-    if (mlocks[mutex_idx].owner != current_running->pid)
-        return;//检查当前进程是不是锁的持有者
+    /* p4 begin: 条件等待先验证调用线程的持锁权 */
+    // 条件等待会先释放锁，所以只有当前持锁线程能进入。
+    if (mlocks[mutex_idx].owner != current_running->tid)
+        return;
+    /* p4 end */
 
     p3_condition_wait(&p3_conditions[cond_idx], &mlocks[mutex_idx]);
 }
@@ -290,13 +327,20 @@ void init_mbox(void)
 //not_empty	等待信箱有足够数据的条件变量
 //references	信箱总共被打开了多少次、尚未关闭
     memset(p3_mbox_refs, 0, sizeof(p3_mbox_refs));
-//例p3_mbox_refs[2][3] = 1;
-//PCB 槽 2 对应的进程，对信箱槽 3 有 1 次尚未关闭的 open。
+    /* p4 begin: 清空线程正在进行的信箱操作引用 */
+    memset(p4_mbox_in_flight, 0, sizeof(p4_mbox_in_flight));
+    /* p4 end */
 }
 
-int do_mbox_open(char *name)//打开或创建一个信箱
+/* p4 begin: 读取用户的信箱名，引用归到整个进程 */
+int do_mbox_open(char *user_name)//打开或创建一个信箱
 {
-    if (!name || strlen(name) >= sizeof(p3_mboxes[0].name))
+    // 找调用者所属进程槽，并按目录字段宽度准备内核侧名字缓冲。
+    int slot = p4_process_slot(current_running);
+    char name[sizeof(p3_mboxes[0].name)];
+    // 沿用户页表复制信箱名，找不到进程或名字无效就失败。
+    if (slot < 0 || p4_read_user_string(name, sizeof(name), current_running->pgdir,
+                                       (uintptr_t)user_name) < 0)
         return -1;
 
     int idx = 0;
@@ -324,26 +368,26 @@ int do_mbox_open(char *name)//打开或创建一个信箱
     }
 
     ++p3_mboxes[idx].references;//这个信箱的总打开引用数加 1
-    ++p3_mbox_refs[current_running - pcb][idx];//当前进程对这个信箱的打开引用数加 1。
+    ++p3_mbox_refs[slot][idx];//当前进程对这个信箱的打开引用数加 1。
 
     return idx;
 }
+/* p4 end */
 
 void do_mbox_close(int idx)//关闭一个信箱
 {
     if (idx < 0 || idx >= MBOX_NUM || !p3_mboxes[idx].used)
         return;
 
-    int slot = current_running - pcb;
-    //找当前进程的 PCB 槽号
-
-    if (!p3_mbox_refs[slot][idx])
+    /* p4 begin: 减少共享的进程引用 */
+    // 同进程线程共享打开次数，只有这个进程打开过才允许关闭。
+    int slot = p4_process_slot(current_running);
+    if (slot < 0 || !p3_mbox_refs[slot][idx])
         return;
-
+    // 同时扣掉进程的打开记录和信箱的总引用。
     --p3_mbox_refs[slot][idx];
-
-    if (--p3_mboxes[idx].references == 0)
-        p3_mboxes[idx].used = 0;
+    p4_drop_mbox_reference(idx);
+    /* p4 end */
 }
 
 //idx	信箱编号
@@ -356,11 +400,24 @@ static int p3_mbox_transfer(int idx, void *msg, int length, int send)
         length < 0 || length > MAX_MBOX_LENGTH)
         return -1;
 
-    if (!p3_mbox_refs[current_running - pcb][idx])
-        return -1;//检查当前进程是否打开过信箱
+    /* p4 begin: 检查进程引用，发送时先读出用户字节 */
+    // 收发前确认进程已经打开此信箱。
+    int slot = p4_process_slot(current_running);
+    if (slot < 0 || !p3_mbox_refs[slot][idx])
+        return -1;
+    // 记下用户页表，消息先经内核缓冲再进出环形区。
+    uintptr_t pgdir = current_running->pgdir;
+    unsigned char bytes[MAX_MBOX_LENGTH];
+    // 发送数据先复制进内核，用户缓冲读取失败就不开始收发。
+    if (send && p4_copy_from_user(bytes, pgdir, (uintptr_t)msg, length))
+        return -1;
+    // 临时引用挂在调用者 PCB 上，阻塞或被终止时也能追踪。
+    int task_slot = current_running - pcb;
+    p4_mbox_in_flight[task_slot] = idx + 1;
+    ++p3_mboxes[idx].references;
+    /* p4 end */
 
     mailbox_t *box = &p3_mboxes[idx];
-    unsigned char *bytes = msg;
     int blocked = 0;//记录这次操作因为条件不满足而阻塞等待了多少次。
 
     p3_mutex_acquire(&box->mutex);
@@ -373,23 +430,35 @@ static int p3_mbox_transfer(int idx, void *msg, int length, int send)
                           &box->mutex);
     }
 
-    for (int i = 0; i < length; ++i) {
-        if (send) {
+    /* p4 begin: 先验证接收缓冲区并完成复制，再消费信箱数据 */
+    if (send) {
+        // 发送逐字节推进写位置，到缓冲区末尾便绕回开头。
+        for (int i = 0; i < length; ++i) {
             box->buffer[box->tail] = bytes[i];
-            //把用户数据的第 i 个字节写到信箱缓冲区的 tail 位置
             box->tail = (box->tail + 1) % MAX_MBOX_LENGTH;
-            //让写入位置向后移动一格。% 用来让位置走到末尾后回到开头
-        } else {
-            bytes[i] = box->buffer[box->head];
-            //从信箱的 head 位置取出一个字节，放入用户提供的缓冲区。
-            box->head = (box->head + 1) % MAX_MBOX_LENGTH;
         }
+    } else {
+        // 接收先预读到临时缓冲，信箱的正式读位置留到复制成功再动。
+        for (int i = 0; i < length; ++i)
+            bytes[i] = box->buffer[(box->head + i) % MAX_MBOX_LENGTH];
+        // 用户缓冲写入失败时释放锁和临时引用，信箱里的消息仍可读。
+        if (p4_copy_to_user(pgdir, (uintptr_t)msg, bytes, length)) {
+            p3_mutex_release(&box->mutex);
+            p4_finish_mbox_transfer(task_slot);
+            return -1;
+        }
+        // 整段消息交付成功，读位置一次向前推进相同长度。
+        box->head = (box->head + length) % MAX_MBOX_LENGTH;
     }
+    /* p4 end */
 
     box->count += send ? length : -length;
 
     p3_condition_broadcast(send ? &box->not_empty : &box->not_full);
     p3_mutex_release(&box->mutex);
+    /* p4 begin: 阻塞期间即使别的线程 close，信箱也活到本次操作结束 */
+    p4_finish_mbox_transfer(task_slot);
+    /* p4 end */
 
     return blocked;
 }
@@ -407,35 +476,33 @@ int do_mbox_recv(int idx, void *msg, int length)
 
 
 
-//进程退出或被杀时清理
-void p3_cleanup_locks(pid_t pid)
+/* p4 begin: 线程退出释放所属锁，进程最后一个线程退出时关闭信箱引用 */
+void p4_cleanup_thread_locks(pcb_t *task)
 {
+    pid_t tid = task->tid;
+    // 退出线程只交还 owner 等于本线程 TID 的普通互斥锁。
     for (int i = 0; i < LOCK_NUM; ++i)
-        if (mlocks[i].owner == pid)
+        if (mlocks[i].owner == tid)
             p3_mutex_release(&mlocks[i]);
-    //释放它持有的普通互斥锁
+    // 信箱内部互斥锁也按 TID 清理，随后取消正在做的收发。
+    for (int i = 0; i < MBOX_NUM; ++i)
+        if (p3_mboxes[i].used && p3_mboxes[i].mutex.owner == tid)
+            p3_mutex_release(&p3_mboxes[i].mutex);
+    p4_finish_mbox_transfer(task - pcb);
+}
 
-    int slot = 0;//从 PCB 数组第 0 个槽开始找
-//根据 PID 找对应的 PCB 槽
-    while (slot < NUM_MAX_TASK && pcb[slot].pid != pid)
-        ++slot;
-
-    if (slot == NUM_MAX_TASK)
-        return;
-
-        //依次处理信箱表中的每一个槽。
+void p4_cleanup_process_mboxes(int slot)
+{
+    // 进程结束时逐个撤掉它的信箱打开次数，其他进程的引用继续保留。
     for (int i = 0; i < MBOX_NUM; ++i) {
         if (!p3_mboxes[i].used)
             continue;
-//跳过未使用的
-        if (p3_mboxes[i].mutex.owner == pid)
-            p3_mutex_release(&p3_mboxes[i].mutex);
-        //如果被清理进程持有信箱锁，就释放
-
         p3_mboxes[i].references -= p3_mbox_refs[slot][i];
-        p3_mbox_refs[slot][i] = 0;//引用记录
+        p3_mbox_refs[slot][i] = 0;
 
+        // 总引用清零时才将信箱槽标为空闲。
         if (!p3_mboxes[i].references)
-            p3_mboxes[i].used = 0;//总引用数变成 0，就把它标记为未使用
+            p3_mboxes[i].used = 0;
     }
 }
+/* p4 end */

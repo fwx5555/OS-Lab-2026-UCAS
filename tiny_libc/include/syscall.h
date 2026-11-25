@@ -38,5 +38,10 @@
 #define SYSCALL_MBOX_RECV 55
 #define SYSCALL_SHM_GET 56
 #define SYSCALL_SHM_DT 57
+/* p4 begin: 与内核保持相同的线程系统调用号 */
+#define SYSCALL_THREAD_CREATE 58
+#define SYSCALL_THREAD_JOIN   59
+#define SYSCALL_THREAD_EXIT   60
+/* p4 end */
 
 #endif

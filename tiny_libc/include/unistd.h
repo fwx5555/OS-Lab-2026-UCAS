@@ -4,6 +4,11 @@
 #include <stdint.h>
 typedef int32_t pid_t;
 typedef pid_t pthread_t;
+/* p4 begin: pthread 库使用的线程系统调用封装 */
+pid_t sys_thread_create(void (*entry)(void *), void *arg, void (*return_pc)(void));
+int sys_thread_join(pthread_t thread);
+void sys_thread_exit(void);
+/* p4 end */
 
 void sys_sleep(uint32_t time);
 void sys_yield(void);
@@ -18,7 +23,9 @@ void sys_mutex_release(int mutex_idx);
 
 /************************************************************/
 /* TODO: [P3 task1] ps, getchar */
-void sys_ps(void);
+/* p4 begin: Shell 从 ps 取得下一空行 */
+int sys_ps(void);
+/* p4 end */
 int  sys_getchar(void);
 
 /* TODO: [P3 task1] exec, exit, kill waitpid */

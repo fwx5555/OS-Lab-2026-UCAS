@@ -21,6 +21,11 @@ extern void ret_from_exception();
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
+/* p4 begin: 缓存镜像目录头中的应用数和交换区起点 */
+// 全局保存应用目录项数和交换区的起始扇区，供 loader 和缺页处理读取。
+unsigned p4_task_count;
+unsigned p4_swap_sector;
+/* p4 end */
 
 
 static void init_jmptab(void)
@@ -55,13 +60,21 @@ static void init_task_info(void)
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
+    /* p4 begin: 通过 KVA 读取目录与交换区元数据 */
     const uintptr_t app_info_mem = pa2kva(0x50400000); // P4: boot 缓冲区改用 KVA
-    int tasknum = *(volatile int *)app_info_mem;
+    // 镜像目录先放两个 32 位头字段，后面接每个程序的记录。
+    const uint32_t *header = (const uint32_t *)app_info_mem;
+    p4_task_count = header[0];
+    p4_swap_sector = header[1];
+    // 先确认目录装得进任务表，跳过 8 字节头就到第一条记录。
+    assert(p4_task_count <= TASK_MAXNUM);
     task_info_t *src = (task_info_t *)(app_info_mem + 8);
 
-    for (int i = 0; i < tasknum; ++i) {
+    // 遍历有效目录项，把元数据保存在内核的 tasks 数组。
+    for (unsigned i = 0; i < p4_task_count; ++i) {
         tasks[i] = src[i];      // 复制后不再依赖 boot 临时缓冲区
     }
+    /* p4 end */
 }
 
 /************************************************************/
@@ -103,8 +116,10 @@ static void init_pcb(void)
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
     // P4-task1 第一阶段只验证单核 VM 启动：PC/SP 均已到高地址。
     // SMP 后续必须等所有核离开低地址入口，再共同撤销该映射。
+    // 早期已经切到高地址代码和栈，根表中低地址的临时入口可以撤销。
     PTE *kernel_pgdir = (PTE *)pa2kva(PGDIR_PA);
     kernel_pgdir[(0x50000000ul & VA_MASK) >> 30] = 0;
+    // 清理低地址映射后同步刷新 TLB，避免旧翻译继续生效。
     local_flush_tlb_all();
 
 
@@ -127,15 +142,43 @@ static void init_pcb(void)
     list_init(&pid0_pcb.list); //   初始化两类队列节点。
     list_init(&pid0_pcb.wait_list); //   pid0 没有用户退出等待者，但仍保持结构合法。
     p3_current[0] = &pid0_pcb; //   记录 CPU0 正在使用的 PCB，供双核回收检查。
-#if 0 // P4-task1 cont.: 完成私有用户页表和 loader 后恢复下面的 P3 启动代码。
+    /* p4 begin: idle 持有内核根表，启动第一个用户进程 shell */
+    // idle 保存内核根表，调度器切到 idle 时使用内核自己的地址空间。
+    pid0_pcb.pgdir = (uintptr_t)kernel_pgdir;
     char *shell_args[] = {"shell"}; //   A-Core 参数包含程序名，argc=1。
     assert(do_exec("shell", 1, shell_args) == 1); //   只创建 PID1 Shell，其他程序由 exec 启动。
-#endif
+    /* p4 end */
 
 
 
 
 }
+
+/* p4 begin: 先用用户页表校验并拷贝输出字符串，再写虚拟屏幕 */
+static long p4_write_user(const char *user_text)
+{
+    // 把要输出的内容暂存在内核栈，user 跟踪用户串的当前位置。
+    char buffered[128];
+    uintptr_t user = (uintptr_t)user_text;
+    for (;;) {
+        unsigned count;
+        // 每轮最多读 127 字节，为内核缓冲结尾保留一个字节。
+        for (count = 0; count < sizeof(buffered) - 1; ++count) {
+            // 沿当前用户页表读一字节，地址读不到就返回写入错误。
+            if (p4_copy_from_user(buffered + count, current_running->pgdir, user++, 1))
+                return -1;
+            // 读到终止符时输出最后这段，并结束系统调用。
+            if (!buffered[count]) {
+                screen_write(buffered);
+                return 0;
+            }
+        }
+        // 缓冲区填满就先补终止符、输出，继续从下一字节读取。
+        buffered[count] = 0;
+        screen_write(buffered);
+    }
+}
+/* p4 end */
 
 static void init_syscall(void)
 {
@@ -145,7 +188,13 @@ static void init_syscall(void)
 
     syscall[SYSCALL_YIELD] = (long (*)())do_scheduler; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_scheduler。
     syscall[SYSCALL_CURSOR] = (long (*)())screen_move_cursor; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_move_cursor。
-    syscall[SYSCALL_WRITE] = (long (*)())screen_write; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_write。
+    /* p4 begin: 用户指针通过页表转换，并登记线程系统调用 */
+    // write 走带用户地址检查的处理函数，其余三个调用进入线程管理。
+    syscall[SYSCALL_WRITE] = (long (*)())p4_write_user;
+    syscall[SYSCALL_THREAD_CREATE] = (long (*)())do_thread_create;
+    syscall[SYSCALL_THREAD_JOIN] = (long (*)())do_thread_join;
+    syscall[SYSCALL_THREAD_EXIT] = (long (*)())do_thread_exit;
+    /* p4 end */
     syscall[SYSCALL_REFLUSH] = (long (*)())screen_reflush; // 编号来自 asm/unistd.h；a0–a4 参数交给 screen_reflush。
     syscall[SYSCALL_LOCK_INIT] = (long (*)())do_mutex_lock_init; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_mutex_lock_init。
     syscall[SYSCALL_LOCK_ACQ] = (long (*)())do_mutex_lock_acquire; // 编号来自 asm/unistd.h；a0–a4 参数交给 do_mutex_lock_acquire。
@@ -249,7 +298,10 @@ int main(void)
     printk("> [INIT] CPU #%u has entered kernel with VM!\n",
         (unsigned int)get_current_cpu_id());
     // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
+    /* p4 begin: A-Core 继续进入调度，用户页访问依照任务书设置 SUM */
+    // 设置 SUM 后继续主线初始化，后续调度切进第一个用户进程。
+    asm volatile("csrs sstatus, %0" :: "r"(SR_SUM) : "memory");
+    /* p4 end */
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
