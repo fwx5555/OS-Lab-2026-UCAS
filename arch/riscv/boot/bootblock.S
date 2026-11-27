@@ -128,7 +128,6 @@ secondary://从核入口
 wait_for_wakeup:
 	wfi
 	j wait_for_wakeup
-
 	/************************************************************/
 // while(1) --> stop here
 stop:
