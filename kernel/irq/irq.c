@@ -6,6 +6,12 @@
 #include <printk.h>
 #include <assert.h>
 #include <screen.h>
+/* p5 begin: S 态外部中断通过 PLIC 转到网卡 */
+// 引入外部中断接口。
+// PLIC 提供设备编号与应答，net 提供网卡原因分发和时钟补查。
+#include <plic.h>
+#include <os/net.h>
+/* p5 end */
 /* p4 begin: 缺页异常处理需要页表和特权状态 */
 #include <os/mm.h>
 #include <csr.h>
@@ -53,6 +59,11 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 
 
     bios_set_timer(get_ticks() + time_base / 100); // BIOS 接收绝对 tick 截止值；频率/100 是约 10ms，先重设再调度。
+    /* p5 begin: 单包或尾部少量帧未达到半环中断阈值时的补充检查 */
+    // 时钟补查的调用点。
+    // 这个调用属于定时器中断路径，只在网络层判断确有帧可读时才唤醒等待者。
+    net_poll_rx_waiters();
+    /* p5 end */
     screen_reflush(); // 把各 PCB 的屏幕写入汇总刷新，屏幕框架本身保持不变。
     do_scheduler(); // 唤醒到期睡眠任务，再执行 RR；没有主动 yield 也能换任务。
 
@@ -85,8 +96,17 @@ static void handle_page_fault(regs_context_t *regs, uint64_t stval, uint64_t sca
 
 void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
-    // TODO: [p5-task4] external interrupt handler.
-    // Note: plic_claim and plic_complete will be helpful ...
+    /* p5 begin: 先 claim 取得外设 ID，处理原因后归还同一个 ID */
+    // 认领、分发、完成。
+    // 外部中断源编号由 PLIC 给出。
+    // 处理设备原因后，将同一个编号写回完成寄存器。
+    uint32_t source = plic_claim();
+    if (!source)
+        return;
+    if (source == plic_e1000_irq)
+        net_handle_irq();
+    plic_complete(source);
+    /* p5 end */
 }
 
 void init_exception()
@@ -120,6 +140,11 @@ void init_exception()
         irq_table[i] = handle_other; // 未实现中断保留框架诊断。
     } // 结束默认中断初始化。
     irq_table[IRQC_S_TIMER] = handle_irq_timer; // irq.h 定义 S 定时中断原因号 5。
+    /* p5 begin: scause 的 S 态外部中断进入 PLIC 分发 */
+    // 登记 S 态外部中断。
+    // 异常分发表用 scause 的中断类型索引找到这个处理函数。
+    irq_table[IRQC_S_EXT] = handle_irq_ext;
+    /* p5 end */
 
 
 

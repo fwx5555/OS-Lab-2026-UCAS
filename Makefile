@@ -145,9 +145,15 @@ run:
 run-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT)
 
+# p5 begin: 单核网络启动，TAP 需要 sudo，隔离 socket 测试可清空前缀。
+# 让 QEMU 独立打开指定后端，避免终止其他使用 TAP 的进程。
+# 网络运行目标。
+# 前缀用条件赋值，可在调用 make 时覆盖。
+# 网络运行目标采用通用单核参数和指定网络后端。
+QEMU_NET_PREFIX ?= sudo
 run-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
-	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
+	$(QEMU_NET_PREFIX) $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT)
+# p5 end
 
 debug:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT)
@@ -155,9 +161,12 @@ debug:
 debug-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT) $(QEMU_DEBUG_OPT)
 
+# p5 begin: 网络调试也沿用同一个单核配置。
+# 网络调试目标。
+# 调试入口与网络运行使用同一组通用参数，额外添加调试选项。
 debug-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
-	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
+	$(QEMU_NET_PREFIX) $(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT) $(QEMU_NET_OPT)
+# p5 end
 
 viewlog:
 	@if [ ! -e $(QEMU_LOG_FILE) ]; then touch $(QEMU_LOG_FILE); fi;

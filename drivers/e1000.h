@@ -439,5 +439,10 @@ extern volatile uint8_t *e1000;
 void e1000_init(void);
 int e1000_transmit(void *txpacket, int length);
 int e1000_poll(void *rxbuffer);
+/* p5 begin: 查询 DMA 是否已交回下一项接收描述符 */
+// 声明接收查询函数。
+// 上层查询下一项 DD 来决定是否唤醒，读取与归还描述符仍由驱动负责。
+bool e1000_rx_ready(void);
+/* p5 end */
 
 #endif  // !_E1000_HW_H_

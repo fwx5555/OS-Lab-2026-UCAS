@@ -16,6 +16,11 @@ struct ethhdr {
 };
 
 void net_handle_irq(void);
+/* p5 begin: 时钟中断检查未达到 RXDMT0 阈值的残余帧 */
+// 声明网络补查入口。
+// 时钟中断通过网络层询问是否要唤醒接收任务，不访问描述符实现细节。
+void net_poll_rx_waiters(void);
+/* p5 end */
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 int do_net_send(void *txpacket, int length);
 

@@ -8,7 +8,12 @@ struct plic_handler {
 	bool		present;
 	void		*hart_base;
 	void		*enable_base;
-} plic_handlers;
+/* p5 begin: 结构留在头文件，唯一的状态实例由 plic.c 持有 */
+};
+// 声明网卡 IRQ。
+// 头文件给出同一变量的外部声明，定义由 plic.c 提供。
+extern uint32_t plic_e1000_irq;
+/* p5 end */
 
 #define PLIC_E1000_PYNQ_IRQ 3
 #define PLIC_E1000_QEMU_IRQ 33

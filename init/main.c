@@ -40,6 +40,12 @@
 #include <sys/syscall.h>
 #include <screen.h>
 #include <e1000.h>
+/* p5 begin: 初始化 PLIC 并注册网卡收发系统调用 */
+// 引入初始化和收发接口。
+// 这两个头文件让启动代码可以连接驱动初始化与收发系统调用。
+#include <plic.h>
+#include <os/net.h>
+/* p5 end */
 #include <printk.h>
 #include <assert.h>
 #include <type.h>
@@ -253,6 +259,12 @@ static void init_syscall(void)
     syscall[SYSCALL_MBOX_CLOSE] = (long (*)())do_mbox_close; //   释放本进程的一次 open。
     syscall[SYSCALL_MBOX_SEND] = (long (*)())do_mbox_send; //   空间足够才复制完整请求。
     syscall[SYSCALL_MBOX_RECV] = (long (*)())do_mbox_recv; //   数据足够才取出完整请求。
+    /* p5 begin: 用户态 ecall 63/64 进入内核的收发接口 */
+    // 注册收发系统调用。
+    // 内核系统调用表把用户 ecall 的编号分配给对应的 P5 实现。
+    syscall[SYSCALL_NET_SEND] = (long (*)())do_net_send;
+    syscall[SYSCALL_NET_RECV] = (long (*)())do_net_recv;
+    /* p5 end */
 
 
 
@@ -283,22 +295,26 @@ int main(void)
     // Init task information (〃'▽'〃)
     init_task_info();
 
-    // Init Process Control Blocks |•'-'•) ✧
+    /* p5 begin: 先映射设备，再创建 shell 根页表以共享高地址项 */
+    // 读取板卡信息并先做 MMIO 映射。
+    // 寄存器物理地址来自 BIOS 读取设备树。
+    // 映射放在创建初始进程页表之前，让它继承已有的内核高地址项。
+    time_base = bios_read_fdt(TIMEBASE);
+    uint64_t eth_pa = bios_read_fdt(ETHERNET_ADDR);
+    uint64_t plic_pa = bios_read_fdt(PLIC_ADDR);
+    uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
+    uintptr_t plic_addr = 0;
+    if (eth_pa && plic_pa && nr_irqs && nr_irqs < MAX_DEVICES) {
+        plic_addr = (uintptr_t)ioremap(plic_pa, 0x4000 * NORMAL_PAGE_SIZE);
+        if (plic_addr)
+            e1000 = ioremap(eth_pa, 8 * NORMAL_PAGE_SIZE);
+    }
+    // init_pcb 建立 current_running 后才打印。
     init_pcb();
     printk("> [INIT] PCB initialization succeeded.\n");
-
-    // Read Flatten Device Tree (｡•ᴗ-)_
-    time_base = bios_read_fdt(TIMEBASE);
-    e1000 = (volatile uint8_t *)bios_read_fdt(ETHERNET_ADDR);
-    uint64_t plic_addr = bios_read_fdt(PLIC_ADDR);
-    uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
-    printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000, plic_addr, nr_irqs);
-
-    // IOremap
-    plic_addr = (uintptr_t)ioremap((uint64_t)plic_addr, 0x4000 * NORMAL_PAGE_SIZE);
-    e1000 = (uint8_t *)ioremap((uint64_t)e1000, 8 * NORMAL_PAGE_SIZE);
-    if (plic_addr && e1000)
-        printk("> [INIT] IOremap initialization succeeded.\n");
+    if (e1000)
+        printk("> [INIT] IOremap: e1000 pa=%lx, plic pa=%lx.\n", eth_pa, plic_pa);
+    /* p5 end */
 
     // Init lock mechanism o(´^｀)o
     init_locks();
@@ -308,17 +324,18 @@ int main(void)
     init_exception();
     printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
-    // TODO: [p5-task4] Init plic
-    // plic_init(plic_addr, nr_irqs);
-    // printk("> [INIT] PLIC initialized successfully. addr = 0x%lx, nr_irqs=0x%x\n", plic_addr, nr_irqs);
-
-    // ioremap returns NULL until the P5 MMIO mapping is implemented.
+    /* p5 begin: PLIC 接好中断源后，才初始化会使能 RXDMT0 的网卡 */
+    // 先接好 PLIC，再启网卡。
+    // E1000 初始化会使能 RXDMT0，所以这里先准备 PLIC 的路由与中断源。
     if (e1000) {
+        plic_init(plic_addr, nr_irqs);
+        printk("> [INIT] PLIC initialized successfully. Ethernet IRQ=%u.\n", plic_e1000_irq);
         e1000_init();
         printk("> [INIT] E1000 device initialized successfully.\n");
     } else {
         printk("> [INIT] E1000 MMIO is not mapped.\n");
     }
+    /* p5 end */
 
     // Init system call table (0_0)
     init_syscall();

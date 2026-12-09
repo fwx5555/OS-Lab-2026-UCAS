@@ -441,13 +441,21 @@ void sys_shmpagedt(void *addr)
 
 int sys_net_send(void *txpacket, int length)
 {
-    /* TODO: [p5-task1] call invoke_syscall to implement sys_net_send */
-    return 0;
+    /* p5 begin: a0/a1 分别传帧缓冲区与长度，a0 返回写入字节数 */
+    // 发送参数。
+    // 发送只需把帧起址和长度传给内核。
+    // 函数返回后，用户程序取得内核返回的提交字节数或错误。
+    return invoke_syscall(SYSCALL_NET_SEND, (long)txpacket, length, IGNORE, IGNORE, IGNORE);
+    /* p5 end */
 }
 
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
 {
-    /* TODO: [p5-task2] call invoke_syscall to implement sys_net_recv */
-    return 0;
+    /* p5 begin: 第三个参数给出用户长度表，返回累计接收字节数 */
+    // 接收参数。
+    // 接收传三个数据参数，第三项是每帧长度的用户数组，便于按边界解析连续存放的帧。
+    return invoke_syscall(SYSCALL_NET_RECV, (long)rxbuffer, pkt_num, (long)pkt_lens,
+                          IGNORE, IGNORE);
+    /* p5 end */
 }
 /************************************************************/

@@ -24,11 +24,21 @@
 #include <plic.h>
 
 static void *plic_regs;
+/* p5 begin: 记录实际使能的网卡中断源，供 S 态处理函数匹配 */
+// 保留一份控制器状态。
+// 驱动内部状态只保留一份，对其他文件仅暴露分发所需的网卡编号。
+static struct plic_handler plic_handlers;
+uint32_t plic_e1000_irq;
+/* p5 end */
 
 static void plic_toggle(struct plic_handler *handler, int hwirq, int enable)
 {
 	uint32_t *reg = handler->enable_base + (hwirq / 32) * sizeof(uint32_t);
-	uint32_t hwirq_mask = 1 << (hwirq % 32);
+	/* p5 begin: 中断 ID 为 31 时按无符号位掩码移位 */
+	// 无符号位掩码。
+	// PLIC 每个使能寄存器覆盖 32 个 IRQ，掩码选择相应寄存器内的那一位。
+	uint32_t hwirq_mask = 1u << (hwirq % 32);
+	/* p5 end */
 
 	if (enable)
 		writel(readl(reg) | hwirq_mask, reg);
@@ -90,16 +100,14 @@ done:
     writel(threshold, handler->hart_base + CONTEXT_THRESHOLD);
     for (hwirq = 1; hwirq <= nr_irqs; hwirq++) plic_toggle(handler, hwirq, 0);
 
-	if (hwirq > PLIC_E1000_QEMU_IRQ)
-	{
-		// Set the priority for PLIC_E1000_IRQ on QEMU
-		plic_irq_unmask(PLIC_E1000_QEMU_IRQ);		
-	}
-	else
-	{
-		// Set the priority for PLIC_E1000_IRQ on PYNQ
-		plic_irq_unmask(PLIC_E1000_PYNQ_IRQ);		
-	}
+    /* p5 begin: 沿用框架的设备树判定，初始化与分发使用同一中断号 */
+    // 选择并使能网卡 IRQ。
+    // 启动时按框架的平台条件选择 IRQ。
+    // 真实板卡这一分支用 PYNQ 的网卡中断号。
+    plic_e1000_irq = nr_irqs >= PLIC_E1000_QEMU_IRQ ?
+                     PLIC_E1000_QEMU_IRQ : PLIC_E1000_PYNQ_IRQ;
+    plic_irq_unmask(plic_e1000_irq);
+    /* p5 end */
 
     return 0;
 }
