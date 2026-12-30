@@ -2,6 +2,7 @@
 #define __UNISTD_H__
 
 #include <stdint.h>
+#include <stddef.h>
 typedef int32_t pid_t;
 typedef pid_t pthread_t;
 /* p4 begin: pthread 库使用的线程系统调用封装 */
@@ -12,7 +13,7 @@ void sys_thread_exit(void);
 
 void sys_sleep(uint32_t time);
 void sys_yield(void);
-void sys_write(char *buff);
+/* p6 begin */ void sys_screen_write(char *buff) /* p6 end */;
 void sys_move_cursor(int x, int y);
 void sys_reflush(void);
 long sys_get_timebase(void);
@@ -74,4 +75,40 @@ int sys_net_send(void *txpacket, int length);
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 /************************************************************/
 
+/* p6: 文件系统入口。描述符和当前目录按进程维护。 */
+/* 与任务书的文件读写命名兼容，保留已有 sys_f* 接口。 */
+#ifndef SEEK_SET
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#endif
+#ifndef O_RDONLY
+#define O_RDONLY 1
+#define O_WRONLY 2
+#define O_RDWR 3
+#endif
+int sys_mkfs(void);
+int sys_statfs(void);
+int sys_cd(const char *path);
+int sys_mkdir(const char *path);
+int sys_rmdir(const char *path);
+int sys_ls(const char *path, int detail);
+int sys_touch(const char *path);
+int sys_cat(const char *path);
+int sys_open(const char *path, int access);
+int sys_read(int fd, void *buffer, int count);
+int sys_write(int fd, const void *buffer, int count);
+void sys_close(int fd);
+int sys_ln(const char *old_path, const char *new_path);
+int sys_rm(const char *path);
+int sys_lseek(int fd, int offset, int whence);
+/* Shell 额外需要显示行数，用于把提示符移到输出之后。 */
+int p6_ls_rows(const char *path, int detail);
+int p6_cat_rows(const char *path);
+
+/* 保留旧任务的兼容入口。 */
+int sys_fopen(const char *path, int mode);
+int sys_fclose(int fd);
+int sys_fread(int fd, char *buf, int size);
+int sys_fwrite(int fd, const char *buf, int size);
 #endif

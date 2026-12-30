@@ -110,7 +110,10 @@ static void create_image(int nfiles, char *files[])
     Elf64_Phdr phdr;
 
     /* open the image file */
-    img = fopen(IMAGE_FILE, "w");
+    /* p6 begin: 重建引导区时保留镜像后半段的文件系统。 */
+    img = fopen(IMAGE_FILE, "r+b");
+    if (!img && errno == ENOENT) img = fopen(IMAGE_FILE, "w+b");
+    /* p6 end */
     assert(img != NULL);
 
     /* for each input file */
@@ -282,16 +285,16 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     // NOTE: os size, infomation about app-info sector(s) ...
     int app_info_offset = ftell(img);//当前位置就是接下来 App Info 的起始字节偏移
     /* p4 begin: swap 紧跟应用目录并按扇区对齐，避免覆盖程序与元数据 */
-    // 首扇区用 16 位记内核字节数，超出会被截断，先报错。
-    if (nbytes_kernel > UINT16_MAX)
-        error("kernel too large for bootblock byte count");
+    // p6: 首扇区的 16 位字段改存扇区数，超出上限先报错。
+    if (NBYTES2SEC(nbytes_kernel) > UINT16_MAX)
+        error("kernel too large for bootblock sector count");
     // 把目录尾部向上对齐到扇区边界，得到 swap 起始 LBA。
     unsigned swap_sector = NBYTES2SEC(app_info_offset + 8 +
                                       tasknum * P4_TASK_RECORD_BYTES);
     // 两个 32 位头字段依次提供应用总数和 swap 起点。
     uint32_t header[2] = {(uint32_t)tasknum, swap_sector};
     /* p4 end */
-    unsigned short kernel_bytes = (unsigned short)nbytes_kernel;//4B转换2B，准备写进 Boot Block 的 0x1fc～0x1fd
+    unsigned short kernel_bytes = (unsigned short)NBYTES2SEC(nbytes_kernel); // p6: 这里的旧变量名实际保存扇区数。
 
     unsigned short task_count = (unsigned short)tasknum;//另存一份 2B 应用数，供 Boot Block 计算要读多少目录数据
     unsigned char signature[2] = {BOOT_LOADER_SIG_1, BOOT_LOADER_SIG_2};
@@ -312,6 +315,13 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 
     /* p4 begin: 在 QEMU 镜像末尾预留 swap 区 */
     // 按交换槽数算镜像应到达的末尾，把交换区一并留出来。
+    /* p6 begin: 只扩展短镜像，不能修改已有文件系统的最后一字节。 */
+    if (fseek(img, 0, SEEK_END)) error("cannot seek image");
+    long old_size = ftell(img);
+    if (old_size < 0 || (old_size < (1L << 30) &&
+        (fseek(img, (1L << 30) - 1, SEEK_SET) || fputc(0, img) == EOF)))
+        error("cannot extend P6 image");
+    /* p6 end */
     long image_end = ((long)swap_sector + P4_SWAP_PAGES * P4_SECTORS_PER_PAGE) * SECTOR_SIZE;
     // 在最后一个字节写 0，使虚拟磁盘长度覆盖全部交换槽。
     if (fseek(img, image_end - 1, SEEK_SET) || fputc(0, img) == EOF)
@@ -320,7 +330,7 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 
     if (options.extended) {
         printf("kernel: %u bytes, app-info: offset 0x%x, tasks: %d\n",
-               kernel_bytes, app_info_offset, tasknum);
+               nbytes_kernel, app_info_offset, tasknum);
     }
 }
 

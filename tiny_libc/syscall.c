@@ -48,9 +48,9 @@ void sys_move_cursor(int x, int y)
 
 } // [修复] 补回sys_move_cursor的函数结束括号。
 
-void sys_write(char *buff)
+/* p6 begin */ void sys_screen_write(char *buff) /* p6 end */
 {
-    /* TODO: [p2-task1] call call_jmptab to implement sys_write */
+    /* TODO: [p2-task1] call call_jmptab to implement sys_screen_write */
     /* TODO: [p2-task3] call invoke_syscall to implement sys_write */
 
     invoke_syscall(SYSCALL_WRITE, (long)buff, IGNORE, IGNORE, IGNORE, IGNORE); //调用ecall
@@ -459,3 +459,70 @@ int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens)
     /* p5 end */
 }
 /************************************************************/
+/* p6 begin: 用户态封装只传参数，路径和内存由内核检查。 */
+int sys_statfs(void) { return invoke_syscall(SYSCALL_FS_STAT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); }
+int p6_ls_rows(const char *path, int detail)
+{
+    return invoke_syscall(SYSCALL_FS_LS, (long)path, detail, IGNORE, IGNORE, IGNORE);
+}
+
+int sys_ls(const char *path, int detail)
+{
+    return p6_ls_rows(path, detail) < 0 ? -1 : 0;
+}
+int sys_mkfs(void)
+{
+    int rc = invoke_syscall(SYSCALL_FS_MKFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+    if (!rc)
+        sys_screen_write("mkfs: mounted 512 MiB, start=1048576, block=4096 B, root=1\n");
+    return rc;
+}
+int sys_cd(const char *path) { return invoke_syscall(SYSCALL_FS_CD, (long)path, IGNORE, IGNORE, IGNORE, IGNORE); }
+/* 1 是普通文件，2 是目录；创建和删除共用内核入口。 */
+int sys_mkdir(const char *path) { return invoke_syscall(SYSCALL_FS_CREATE, (long)path, 2, IGNORE, IGNORE, IGNORE); }
+int sys_touch(const char *path) { return invoke_syscall(SYSCALL_FS_CREATE, (long)path, 1, IGNORE, IGNORE, IGNORE); }
+int sys_rmdir(const char *path) { return invoke_syscall(SYSCALL_FS_REMOVE, (long)path, 2, IGNORE, IGNORE, IGNORE); }
+int sys_rm(const char *path) { return invoke_syscall(SYSCALL_FS_REMOVE, (long)path, 1, IGNORE, IGNORE, IGNORE); }
+int sys_ln(const char *old, const char *newpath) { return invoke_syscall(SYSCALL_FS_LINK, (long)old, (long)newpath, IGNORE, IGNORE, IGNORE); }
+/* 描述符属于当前进程；返回负数表示内核拒绝了操作。 */
+int sys_fopen(const char *path, int mode) { return invoke_syscall(SYSCALL_FS_OPEN, (long)path, mode, IGNORE, IGNORE, IGNORE); }
+int sys_fclose(int fd) { return invoke_syscall(SYSCALL_FS_CLOSE, fd, IGNORE, IGNORE, IGNORE, IGNORE); }
+/* 读写返回实际字节数；lseek 只移动位置，不会分配空洞。 */
+int sys_fread(int fd, char *buf, int size) { return invoke_syscall(SYSCALL_FS_READ, fd, (long)buf, size, IGNORE, IGNORE); }
+int sys_fwrite(int fd, const char *buf, int size) { return invoke_syscall(SYSCALL_FS_WRITE, fd, (long)buf, size, IGNORE, IGNORE); }
+int sys_lseek(int fd, int offset, int whence) { return invoke_syscall(SYSCALL_FS_SEEK, fd, offset, whence, IGNORE, IGNORE); }
+/* p6 end */
+
+/* p6 begin: 屏幕输出走 sys_screen_write，文件 I/O 使用 fd。 */
+int sys_open(const char *p, int mode) { return sys_fopen(p, mode); }
+void sys_close(int fd) { (void)sys_fclose(fd); }
+int sys_read(int fd, void *buffer, int count) { return sys_fread(fd, buffer, count); }
+int sys_write(int fd, const void *buffer, int count) { return sys_fwrite(fd, buffer, count); }
+
+/* 文件输出和 Shell 共用同一条读路径。遇到 NUL 仍继续输出后续文本。 */
+int p6_cat_rows(const char *path)
+{
+    char buf[128];
+    int fd = sys_open(path, O_RDONLY);
+    int n, rows = 1;
+    if (fd < 0) return -1;
+    while ((n = sys_read(fd, buf, sizeof(buf) - 1)) > 0) {
+        int start = 0;
+        buf[n] = 0;
+        for (int i = 0; i <= n; ++i) {
+            if (buf[i] == '\n') ++rows;
+            if (buf[i] == 0) {
+                if (i > start) sys_screen_write(buf + start);
+                start = i + 1;
+            }
+        }
+    }
+    sys_close(fd);
+    return n < 0 ? -1 : rows;
+}
+
+int sys_cat(const char *path)
+{
+    return p6_cat_rows(path) < 0 ? -1 : 0;
+}
+/* p6 end */

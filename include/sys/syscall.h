@@ -37,4 +37,17 @@
 extern long (*syscall[NUM_SYSCALLS])();
 extern void handle_syscall(regs_context_t *regs, uint64_t stval, uint64_t scause);
 
+// p6: 与 tiny_libc 的文件系统调用号保持一致。
+#define SYSCALL_FS_MKFS 65
+#define SYSCALL_FS_CD 66
+#define SYSCALL_FS_CREATE 67
+#define SYSCALL_FS_REMOVE 68
+#define SYSCALL_FS_LINK 69
+#define SYSCALL_FS_OPEN 70
+#define SYSCALL_FS_CLOSE 71
+#define SYSCALL_FS_READ 72
+#define SYSCALL_FS_WRITE 73
+#define SYSCALL_FS_SEEK 74
+#define SYSCALL_FS_STAT 75
+#define SYSCALL_FS_LS 76
 #endif

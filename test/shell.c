@@ -132,8 +132,43 @@ int main(void)
             sys_move_cursor(0, SHELL_BEGIN); //   重绘命令区分隔线。
             printf("------------------- COMMAND -------------------"); 
         } 
-        else if (count) { 
-            printf("unknown command: %s\n", words[0]); 
+        /* p6 begin: 复用原来的分词，文件命令在下方命令区输出。 */
+        else if (count) {
+            char *op = words[0];
+            int rc = -1, known = 1;
+            /* 为长输出提前换屏，避免命令执行后立刻清掉验收结果。 */
+            if (command_row >= 31 && (!strcmp(op, "ls") || !strcmp(op, "cat") ||
+                !strcmp(op, "statfs") || !strcmp(op, "mkfs"))) {
+                for (int row = SHELL_BEGIN + 1; row < 50; ++row) {
+                    sys_move_cursor(0, row);
+                    printf("                                                                               ");
+                }
+                command_row = SHELL_BEGIN + 1;
+                sys_move_cursor(0, command_row);
+                printf("> root@UCAS_OS:");
+                for (int i = 0; i < count; ++i) printf(" %s", words[i]);
+                printf("\n");
+            }
+            if (!strcmp(op, "ls")) {
+                int detail = count > 1 && !strcmp(words[1], "-l");
+                int i = 1 + detail;
+                if (count <= i + 1)
+                    rc = p6_ls_rows(count == i ? NULL : words[i], detail);
+            } else if (count == 1 && !strcmp(op, "mkfs")) {
+                rc = sys_mkfs();
+            } else if (count == 1 && !strcmp(op, "statfs")) rc = sys_statfs();
+            else if (count == 2 && !strcmp(op, "cd")) rc = sys_cd(words[1]);
+            else if (count == 2 && !strcmp(op, "mkdir")) rc = sys_mkdir(words[1]);
+            else if (count == 2 && !strcmp(op, "rmdir")) rc = sys_rmdir(words[1]);
+            else if (count == 2 && !strcmp(op, "touch")) rc = sys_touch(words[1]);
+            else if (count == 2 && !strcmp(op, "cat")) rc = p6_cat_rows(words[1]);
+            else if (count == 2 && !strcmp(op, "rm")) rc = sys_rm(words[1]);
+            else if (count == 3 && !strcmp(op, "ln")) rc = sys_ln(words[1], words[2]);
+            else known = 0;
+            if (known && rc < 0) printf("%s failed\n", op);
+            if (rc > 2) command_row += rc - 2;
+            /* p6 end */
+            if (!known) printf("unknown command: %s\n", words[0]);
         } 
         length = 0; 
         if (!(count && !strcmp(words[0], "clear"))) command_row += 3; 

@@ -30,11 +30,9 @@ main:
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
 	/* p4 begin: BIOS 单次最多读取 64 个扇区 */
-	// 从镜像头读内核字节数，加 511 后右移 9 位，向上取整成扇区数。
+	// p6: 内核长度按扇区保存，避免 16 位字节计数溢出。
 	li t0, os_size_loc
 	lhu s1, 0(t0)
-	addi s1, s1, 511
-	srli s1, s1, 9
 	// s0 记录本批写入地址，s2 记录当前读盘扇区，内核从扇区 1 开始。
 	li s0, kernel
 	li s2, 1

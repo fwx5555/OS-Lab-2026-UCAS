@@ -24,6 +24,7 @@
  *
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * */
 
+#include <os/fs.h> /* p6: 文件系统调用入口 */
 #include <common.h>
 #include <asm.h>
 #include <asm/unistd.h>
@@ -265,6 +266,22 @@ static void init_syscall(void)
     syscall[SYSCALL_NET_SEND] = (long (*)())do_net_send;
     syscall[SYSCALL_NET_RECV] = (long (*)())do_net_recv;
     /* p5 end */
+    /* p6 begin: 用户 ecall 的编号在这里接到文件系统入口。 */
+    syscall[SYSCALL_FS_MKFS] = (long (*)())do_fs_mkfs;
+    syscall[SYSCALL_FS_CD] = (long (*)())do_fs_cd;
+    syscall[SYSCALL_FS_CREATE] = (long (*)())do_fs_create;
+    syscall[SYSCALL_FS_REMOVE] = (long (*)())do_fs_remove;
+    syscall[SYSCALL_FS_LINK] = (long (*)())do_fs_link;
+    /* 打开后的读写和定位都通过进程自己的描述符表。 */
+    syscall[SYSCALL_FS_OPEN] = (long (*)())do_fs_open;
+    syscall[SYSCALL_FS_CLOSE] = (long (*)())do_fs_close;
+    syscall[SYSCALL_FS_READ] = (long (*)())do_fs_read;
+    syscall[SYSCALL_FS_WRITE] = (long (*)())do_fs_write;
+    syscall[SYSCALL_FS_STAT] = (long (*)())do_fs_stat;
+    syscall[SYSCALL_FS_LS] = (long (*)())do_fs_ls;
+    syscall[SYSCALL_FS_SEEK] = (long (*)())do_fs_seek;
+    /* p6 end */
+
 
 
 
@@ -304,6 +321,11 @@ int main(void)
     uint64_t plic_pa = bios_read_fdt(PLIC_ADDR);
     uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
     uintptr_t plic_addr = 0;
+    /* p6 begin: 普通 QEMU 也有网卡设备树地址，不能据此直接访问寄存器。 */
+#ifdef P6_FS_ONLY
+    eth_pa = 0;
+#endif
+    /* p6 end */
     if (eth_pa && plic_pa && nr_irqs && nr_irqs < MAX_DEVICES) {
         plic_addr = (uintptr_t)ioremap(plic_pa, 0x4000 * NORMAL_PAGE_SIZE);
         if (plic_addr)
@@ -324,6 +346,12 @@ int main(void)
     init_exception();
     printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
+    /* p6 begin: 仅在隔离测试镜像启用，正常启动不执行格式化。 */
+    #ifdef P6_STORAGE_TEST
+    extern int p6_storage_test(void);
+    printk("[P6 storage+map test] result=%d\n", p6_storage_test());
+    #endif
+    /* p6 end */
     /* p5 begin: PLIC 接好中断源后，才初始化会使能 RXDMT0 的网卡 */
     // 先接好 PLIC，再启网卡。
     // E1000 初始化会使能 RXDMT0，所以这里先准备 PLIC 的路由与中断源。
@@ -339,10 +367,17 @@ int main(void)
 
     // Init system call table (0_0)
     init_syscall();
+
     printk("> [INIT] System call initialized successfully.\n");
 
     // Init screen (QAQ)
     init_screen();
+    /* p6 begin: 在启动 shell 前挂载，避免每次重启清空文件。 */
+    int fs_state = p6_boot_fs();
+    if (fs_state < 0) printk("[P6] mount failed, disk preserved\n");
+    else printk("[P6] %s: start=1048576 blocks=131072 root=1\n",
+                fs_state ? "mkfs" : "mounted");
+    /* p6 end */
     printk("> [INIT] SCREEN initialization succeeded.\n");
 
     /*

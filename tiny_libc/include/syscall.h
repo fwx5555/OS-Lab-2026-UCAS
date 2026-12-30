@@ -47,4 +47,18 @@
 #define SYSCALL_NET_SEND 63
 #define SYSCALL_NET_RECV 64
 
+/* p6 begin: 用户态与内核共用的文件系统调用号。 */
+#define SYSCALL_FS_MKFS 65
+#define SYSCALL_FS_CD 66
+#define SYSCALL_FS_CREATE 67
+#define SYSCALL_FS_REMOVE 68
+#define SYSCALL_FS_LINK 69
+#define SYSCALL_FS_OPEN 70
+#define SYSCALL_FS_CLOSE 71
+#define SYSCALL_FS_READ 72
+#define SYSCALL_FS_WRITE 73
+#define SYSCALL_FS_SEEK 74
+#define SYSCALL_FS_STAT 75
+#define SYSCALL_FS_LS 76
+/* p6 end */
 #endif

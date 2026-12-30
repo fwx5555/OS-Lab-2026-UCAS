@@ -2,7 +2,9 @@
 # Project Information
 # -----------------------------------------------------------------------
 
-PROJECT_IDX	= 5
+# p6 begin
+PROJECT_IDX	= 6
+# p6 end
 
 # -----------------------------------------------------------------------
 # Host Linux Variables
@@ -33,8 +35,13 @@ MINICOM         = minicom
 # Build/Debug Flags and Variables
 # -----------------------------------------------------------------------
 
-CFLAGS          = -O0 -fno-builtin -nostdlib -nostdinc -Wall -mcmodel=medany -ggdb3
+CFLAGS          = -std=gnu11 -O0 -fno-builtin -nostdlib -nostdinc -Wall -mcmodel=medany -ggdb3
 
+# p6 begin: 普通 QEMU 没有挂接 P5 的 E1000 设备。
+ifeq ($(PROJECT_IDX),6)
+CFLAGS += -DP6_FS_ONLY
+endif
+# p6 end
 BOOT_INCLUDE    = -I$(DIR_ARCH)/include
 BOOT_CFLAGS     = $(CFLAGS) $(BOOT_INCLUDE) -Wl,--defsym=TEXT_START=$(BOOTLOADER_ENTRYPOINT) -T riscv.lds
 

@@ -1,3 +1,4 @@
+#include <os/fs.h> /* p6: 进程退出时关闭文件，新进程继承工作目录。 */
 #include <os/list.h>
 #include <os/lock.h>
 #include <os/sched.h>
@@ -422,6 +423,8 @@ pid_t do_exec(char *name, int argc, char *argv[])
     // 保存程序名供 ps 使用，并初始化进程退出等待队列。
     strcpy(process->name, program);
     list_init(&process->wait_list);
+    // p6: 新进程带走父进程的工作目录，文件描述符不继承。
+    p6_svc_spawn(p4_process_slot(current_running), slot);
     // 主线程的 a0 是 argc，a1 指向栈上的 argv 表。
     p4_init_task(task, process, kernel_base, USER_STACK_ADDR, user_sp,
                  entry, argc, user_sp, 0);
@@ -447,6 +450,8 @@ static void p4_finish_task(pcb_t *task)
     // 最后一个活线程退出时再关闭进程引用的信箱。
     if (--process->live == 0) {
         p4_cleanup_process_mboxes(p4_process_slot(task));
+        // p6: 最后一个线程离开时才关掉进程共享的文件。
+        p6_svc_cleanup(p4_process_slot(task));
         // 整组线程都结束后，才唤醒按 PID 等待的进程。
         while (!list_empty(&process->wait_list))
             do_unblock(process->wait_list.next);
